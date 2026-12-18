@@ -36,8 +36,8 @@ interface UI {
   resumeSpeed: Speed;
 }
 
-export function startApp(root: HTMLElement) {
-  let s: GameState = loadGame() ?? newGame();
+export function startApp(root: HTMLElement, restored?: GameState): () => GameState {
+  let s: GameState = restored ?? loadGame() ?? newGame();
   const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, resumeSpeed: 1 };
   const L = () => s.settings.lang;
   const tx = (k: Key) => t(L(), k);
@@ -473,4 +473,5 @@ export function startApp(root: HTMLElement) {
   requestAnimationFrame(frame);
   // Para pruebas desde la consola.
   (window as unknown as { bullrun: () => GameState }).bullrun = () => s;
+  return () => s;
 }
