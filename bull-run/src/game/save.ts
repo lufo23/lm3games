@@ -1,7 +1,7 @@
 // Guardado en el dispositivo (localStorage). Más adelante: guardado en la nube.
 import type { GameState } from './types';
 
-const KEY = 'bullrun.save.v1';
+const KEY = 'bullrun.save.v2';
 
 export function saveGame(s: GameState) {
   try {
@@ -16,7 +16,7 @@ export function loadGame(): GameState | null {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as GameState;
-    return s.version === 1 ? s : null;
+    return s.version === 2 ? s : null;
   } catch {
     return null;
   }

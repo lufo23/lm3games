@@ -68,6 +68,30 @@ export interface Scheduled {
   rumorId?: number;
 }
 
+export type FurnitureSlot = 'bed' | 'kitchen' | 'sofa' | 'desk';
+export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc';
+
+export interface Needs {
+  hunger: number;
+  energy: number;
+  fun: number;
+}
+
+export interface Activity {
+  kind: ActivityKind;
+  ticksLeft: number;
+  total: number;
+}
+
+export interface Avatar {
+  name: string;
+  skin: number;
+  hair: number;
+  hairStyle: number;
+  shirt: number;
+  pants: number;
+}
+
 export interface Notice {
   kind: 'learn' | 'info' | 'good' | 'bad';
   text: T;
@@ -83,7 +107,7 @@ export interface WeekSummary {
 }
 
 export interface GameState {
-  version: 1;
+  version: 2;
   rng: number;
   tick: number;
   /** Días del juego transcurridos (con decimales). */
@@ -96,7 +120,17 @@ export interface GameState {
   jobId: string;
   jobDays: number;
   courses: string[];
+  /** Curso inscrito; progress en horas de estudio. */
   studying: { id: string; progress: number } | null;
+  needs: Needs;
+  /** Nivel de cada mueble principal. */
+  furniture: Record<FurnitureSlot, number>;
+  /** Decoraciones compradas. */
+  deco: string[];
+  avatar: Avatar;
+  /** Lo que el personaje está haciendo ahora (dormir, comer, trabajar...). */
+  activity: Activity | null;
+  shifts: number;
   expenses: Record<ExpenseCat, string>;
   owned: string[];
   wellbeing: number;

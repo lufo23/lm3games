@@ -2,12 +2,16 @@
 // cobra gastos y genera noticias. No sabe nada de la pantalla.
 
 import {
-  COURSE_BY_ID, EVENTS, EXPENSES, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
+  COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
   RUMORS_DOWN, RUMORS_UP, SECTORS, SECTOR_NEWS, STAGES, STOCKS, STOCK_BY_ID,
 } from './data';
-import type { ExpenseCat, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
+import type { ActivityKind, ExpenseCat, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
 
-export const TICKS_PER_DAY = 20;
+/** 1 tick = 10 minutos del juego. */
+export const TICKS_PER_DAY = 144;
+export const MINUTES_PER_TICK = 10;
+/** El día del juego empieza a las 7:00. */
+export const DAY_START_MIN = 7 * 60;
 export const DAYS_PER_YEAR = 360;
 const DT_YEAR = 1 / (DAYS_PER_YEAR * TICKS_PER_DAY);
 export const FEE = 1;
@@ -40,7 +44,7 @@ const between = (s: GameState, a: number, b: number) => a + (b - a) * rand(s);
 
 export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang: Lang = 'es'): GameState {
   const s: GameState = {
-    version: 1,
+    version: 2,
     rng: seed >>> 0,
     tick: 0,
     day: 0,
@@ -53,6 +57,12 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     jobDays: 0,
     courses: [],
     studying: null,
+    needs: { hunger: 80, energy: 85, fun: 70 },
+    furniture: { bed: 0, kitchen: 0, sofa: 0, desk: 0 },
+    deco: [],
+    avatar: { name: '', skin: 1, hair: 0, hairStyle: 0, shirt: 0, pants: 0 },
+    activity: null,
+    shifts: 0,
     expenses: { housing: 'parents', transport: 'foot', food: 'basic', leisure: 'none', insurance: 'none' },
     owned: [],
     wellbeing: 50,
@@ -81,8 +91,8 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
   }
   for (const d of STOCKS) s.stocks[d.id].intraday = [s.stocks[d.id].price];
   addNews(s, 'life', 'neutral', {
-    es: 'Empiezas con $0 y un trabajo de repartidor. ¡A juntar tu primer sueldo!',
-    en: 'You start with $0 and a delivery job. Time to earn your first paycheck!',
+    es: 'Empiezas con $0 y un trabajo de repartidor. Sal por la puerta para ir a trabajar.',
+    en: 'You start with $0 and a delivery job. Head out the door to go to work.',
   });
   return s;
 }
@@ -123,14 +133,35 @@ export function wellbeingTarget(s: GameState): number {
   return clamp(50 + sum, 0, 100);
 }
 
-export function studySpeed(s: GameState): number {
-  const bonus = expenseOpt(s, 'housing').study ?? 0;
-  return (0.6 + s.wellbeing / 125) * (1 + bonus);
+export function power(s: GameState, slot: FurnitureSlot): number {
+  return FURNITURE[slot].levels[s.furniture[slot]]?.power ?? 1;
 }
 
+/** Horas de curso que avanzas por hora de estudio. */
+export function studySpeed(s: GameState): number {
+  return (0.6 + s.wellbeing / 125) * power(s, 'desk');
+}
+
+export function courseHours(id: string): number {
+  return COURSE_BY_ID[id].days * 3;
+}
+
+/** Sueldo semanal (5 turnos). */
 export function currentPay(s: GameState): number {
-  const pay = JOB_BY_ID[s.jobId].pay;
-  return s.studying ? Math.round(pay * 0.85) : pay;
+  return JOB_BY_ID[s.jobId].pay;
+}
+
+export function shiftPay(s: GameState): number {
+  return Math.round(currentPay(s) / 5);
+}
+
+/** Minutos del reloj (0 a 1439). */
+export function clockMinutes(s: GameState): number {
+  return (DAY_START_MIN + s.tick * MINUTES_PER_TICK) % 1440;
+}
+
+export function seesRumorOdds(s: GameState): boolean {
+  return s.courses.includes('news') || s.furniture.desk >= 2;
 }
 
 /** Probabilidad de que los rumores sean verdad: mejora con contactos. */
@@ -184,10 +215,11 @@ export function learn(s: GameState, concept: string) {
 
 // ---------- Paso de tiempo ----------
 
-/** Avanza un tick (1/20 de día). */
+/** Avanza un tick (10 minutos del juego). */
 export function tick(s: GameState) {
   s.tick++;
   movePrices(s);
+  lifeTick(s);
   const before = Math.floor(s.day);
   s.day = s.tick / TICKS_PER_DAY;
   if (Math.floor(s.day) > before) endOfDay(s);
@@ -243,31 +275,13 @@ function endOfDay(s: GameState) {
     learn(s, 'dividend');
   }
 
-  // Estudios.
-  if (s.studying) {
-    const c = COURSE_BY_ID[s.studying.id];
-    s.studying.progress += studySpeed(s);
-    if (s.studying.progress >= c.days) {
-      s.courses.push(c.id);
-      s.studying = null;
-      addNews(s, 'life', 'good', { es: `Terminaste el curso: ${c.name.es}`, en: `You finished: ${c.name.en}` });
-      notify(s, { kind: 'good', text: { es: `¡Terminaste ${c.name.es}! ${c.desc.es}`, en: `You finished ${c.name.en}! ${c.desc.en}` } });
-      if (c.id === 'finance') learn(s, 'stock');
-    }
-  }
-
-  // Bienestar y enfermedad.
-  s.wellbeing += (wellbeingTarget(s) - s.wellbeing) * 0.15;
-  if (s.wellbeing < 30 && rand(s) < 0.06) {
-    addNews(s, 'life', 'bad', { es: 'Te enfermaste: hoy no cobras.', en: 'You got sick: no pay today.' });
+  // Bienestar: mezcla de tus gastos y de cómo están tus necesidades.
+  const needsAvg = (s.needs.hunger + s.needs.energy + s.needs.fun) / 3;
+  s.wellbeing += ((wellbeingTarget(s) + needsAvg) / 2 - s.wellbeing) * 0.3;
+  if (s.wellbeing < 30 && rand(s) < 0.15) {
+    s.needs.energy = Math.max(0, s.needs.energy - 25);
+    addNews(s, 'life', 'bad', { es: 'Te sientes enfermo: perdiste energía.', en: 'You feel sick: you lost energy.' });
     learn(s, 'wellbeing');
-  } else {
-    // El sueldo se cobra por día trabajado; los gastos, cada 7 días.
-    const pay = currentPay(s) / 7;
-    s.cash += pay;
-    s.week.salary += pay;
-    s.jobDays++;
-    if (s.jobDays === 1) learn(s, 'salary');
   }
 
   // Mercado: ciclos de euforia y pánico.
@@ -503,10 +517,11 @@ export function payDebt(s: GameState): Result {
 export function startCourse(s: GameState, id: string): Result {
   const c = COURSE_BY_ID[id];
   if (!c || s.courses.includes(id)) return { ok: false, reason: { es: 'Ya lo tienes.', en: 'Already done.' } };
-  if (s.studying) return { ok: false, reason: { es: 'Ya estás estudiando otro curso.', en: 'You are already studying.' } };
+  if (s.studying) return { ok: false, reason: { es: 'Ya estás inscrito en otro curso.', en: 'You are already enrolled in a course.' } };
   if (s.cash < c.cost) return { ok: false, reason: NO_CASH };
   s.cash -= c.cost;
   s.studying = { id, progress: 0 };
+  notify(s, { kind: 'info', text: { es: `Te inscribiste en ${c.name.es}. Estudia en tu escritorio: necesitas ${courseHours(id)} horas.`, en: `You enrolled in ${c.name.en}. Study at your desk: you need ${courseHours(id)} hours.` } });
   return ok;
 }
 
@@ -530,5 +545,157 @@ export function setExpense(s: GameState, cat: ExpenseCat, id: string): Result {
   s.expenses[cat] = id;
   // Si el trabajo actual ya no es posible (por ejemplo, vendiste la bici), vuelve al básico.
   if (!jobAvailable(s, s.jobId)) s.jobId = 'courier_foot';
+  return ok;
+}
+
+// ---------- Vida en la casa: necesidades y actividades ----------
+
+const clampNeed = (x: number) => clamp(x, 0, 100);
+
+export interface ActivityDef {
+  ticks: number;
+  /** Se adelanta el reloj rápido mientras dura. */
+  fast: boolean;
+  label: T;
+}
+
+export function activityDef(s: GameState, kind: ActivityKind): ActivityDef {
+  switch (kind) {
+    case 'sleep': {
+      // Duerme hasta las 7:00 (mínimo 4 horas).
+      const now = clockMinutes(s);
+      let mins = (DAY_START_MIN - now + 1440) % 1440;
+      if (mins < 240) mins += 1440;
+      if (mins > 12 * 60) mins = 8 * 60;
+      return { ticks: Math.round(mins / MINUTES_PER_TICK), fast: true, label: { es: 'Durmiendo', en: 'Sleeping' } };
+    }
+    case 'nap': return { ticks: 12, fast: true, label: { es: 'Siesta', en: 'Napping' } };
+    case 'eat': return { ticks: 3, fast: false, label: { es: 'Comiendo', en: 'Eating' } };
+    case 'tv': return { ticks: 6, fast: false, label: { es: 'Viendo TV', en: 'Watching TV' } };
+    case 'work': return { ticks: 48, fast: true, label: { es: 'Trabajando', en: 'Working' } };
+    case 'study': return { ticks: 12, fast: true, label: { es: 'Estudiando', en: 'Studying' } };
+    case 'pc': return { ticks: 1_000_000, fast: false, label: { es: 'Usando la PC', en: 'Using the PC' } };
+  }
+}
+
+export function startActivity(s: GameState, kind: ActivityKind): Result {
+  if (s.activity) return { ok: false, reason: { es: 'Ya estás haciendo algo.', en: 'You are busy.' } };
+  const n = s.needs;
+  if (kind === 'work') {
+    const now = clockMinutes(s);
+    if (now < 6 * 60 || now > 16 * 60) return { ok: false, reason: { es: 'Solo puedes empezar a trabajar entre 6:00 y 16:00.', en: 'You can only start work between 6:00 and 16:00.' } };
+    if (n.energy < 20) return { ok: false, reason: { es: 'Estás muy cansado para trabajar. Duerme primero.', en: 'Too tired to work. Sleep first.' } };
+    if (n.hunger < 10) return { ok: false, reason: { es: 'Tienes demasiada hambre para trabajar.', en: 'Too hungry to work.' } };
+  }
+  if (kind === 'study' && !s.studying) return { ok: false, reason: { es: 'Primero inscríbete en un curso desde la PC.', en: 'Enroll in a course from the PC first.' } };
+  if (kind === 'study' && n.energy < 15) return { ok: false, reason: { es: 'Estás muy cansado para estudiar.', en: 'Too tired to study.' } };
+  if (kind === 'eat' && n.hunger > 95) return { ok: false, reason: { es: 'No tienes hambre.', en: "You're not hungry." } };
+  if ((kind === 'sleep' || kind === 'nap') && n.energy > 90) return { ok: false, reason: { es: 'No tienes sueño.', en: "You're not sleepy." } };
+  const d = activityDef(s, kind);
+  s.activity = { kind, ticksLeft: d.ticks, total: d.ticks };
+  return ok;
+}
+
+export function stopActivity(s: GameState) {
+  if (s.activity?.kind === 'pc') s.activity = null;
+  else if (s.activity && s.activity.kind !== 'work') s.activity = null;
+}
+
+function lifeTick(s: GameState) {
+  const n = s.needs;
+  const a = s.activity?.kind;
+  const decoFun = 1 + s.deco.length * DECO_FUN_BONUS;
+  // Lo que baja solo con el tiempo.
+  n.hunger -= 0.33;
+  n.energy -= a === 'sleep' || a === 'nap' ? 0 : 0.28;
+  n.fun -= 0.22;
+  switch (a) {
+    case 'sleep':
+    case 'nap':
+      n.energy += 1.6 * power(s, 'bed');
+      n.hunger += 0.15; // durmiendo da menos hambre
+      break;
+    case 'eat': {
+      const food = s.expenses.food === 'restaurants' ? 1.4 : s.expenses.food === 'healthy' ? 1.2 : 1;
+      n.hunger += 13 * power(s, 'kitchen') * food;
+      if (s.furniture.kitchen >= 2) n.fun += 1;
+      break;
+    }
+    case 'tv':
+      n.fun += 4.2 * power(s, 'sofa') * decoFun;
+      break;
+    case 'work':
+      n.energy -= 0.3;
+      n.fun -= 0.12;
+      break;
+    case 'study':
+      n.energy -= 0.15;
+      n.fun -= 0.15;
+      if (s.studying) {
+        s.studying.progress += (studySpeed(s) * MINUTES_PER_TICK) / 60;
+        if (s.studying.progress >= courseHours(s.studying.id)) finishCourse(s);
+      }
+      break;
+    case 'pc':
+      if (s.furniture.desk >= 3) n.fun += 0.5 * decoFun;
+      break;
+  }
+  n.hunger = clampNeed(n.hunger);
+  n.energy = clampNeed(n.energy);
+  n.fun = clampNeed(n.fun);
+
+  if (s.activity && s.activity.kind !== 'pc') {
+    s.activity.ticksLeft--;
+    const full = (a === 'eat' && n.hunger >= 100) || ((a === 'sleep' || a === 'nap') && n.energy >= 100 && clockMinutes(s) >= DAY_START_MIN && clockMinutes(s) < 12 * 60) || (a === 'tv' && n.fun >= 100);
+    if (s.activity.ticksLeft <= 0 || full || (a === 'study' && !s.studying)) {
+      if (a === 'work') finishShift(s);
+      s.activity = null;
+    }
+  }
+  // Si la energía llega a 0, el personaje se queda dormido donde esté.
+  if (n.energy <= 0 && a !== 'sleep' && a !== 'nap' && a !== 'work') {
+    s.activity = null;
+    const d = activityDef(s, 'nap');
+    s.activity = { kind: 'nap', ticksLeft: d.ticks * 2, total: d.ticks * 2 };
+    addNews(s, 'life', 'bad', { es: 'Te quedaste dormido de cansancio.', en: 'You passed out from exhaustion.' });
+  }
+}
+
+function finishShift(s: GameState) {
+  const pay = shiftPay(s);
+  s.cash += pay;
+  s.week.salary += pay;
+  s.jobDays++;
+  s.shifts++;
+  settleCash(s);
+  addNews(s, 'life', 'good', { es: `Terminaste tu turno: +$${pay}`, en: `Shift done: +$${pay}` });
+  learn(s, 'salary');
+}
+
+function finishCourse(s: GameState) {
+  if (!s.studying) return;
+  const c = COURSE_BY_ID[s.studying.id];
+  s.courses.push(c.id);
+  s.studying = null;
+  addNews(s, 'life', 'good', { es: `Terminaste el curso: ${c.name.es}`, en: `You finished: ${c.name.en}` });
+  notify(s, { kind: 'good', text: { es: `¡Terminaste ${c.name.es}! ${c.desc.es}`, en: `You finished ${c.name.en}! ${c.desc.en}` } });
+  if (c.id === 'finance') learn(s, 'stock');
+}
+
+export function buyFurniture(s: GameState, slot: FurnitureSlot): Result {
+  const next = FURNITURE[slot].levels[s.furniture[slot] + 1];
+  if (!next) return { ok: false, reason: { es: 'Ya tienes el mejor.', en: 'You already have the best.' } };
+  if (s.cash < next.price) return { ok: false, reason: NO_CASH };
+  s.cash -= next.price;
+  s.furniture[slot]++;
+  return ok;
+}
+
+export function buyDeco(s: GameState, id: string): Result {
+  const d = DECO.find((x) => x.id === id);
+  if (!d || s.deco.includes(id)) return { ok: false, reason: { es: 'Ya la tienes.', en: 'Already owned.' } };
+  if (s.cash < d.price) return { ok: false, reason: NO_CASH };
+  s.cash -= d.price;
+  s.deco.push(id);
   return ok;
 }

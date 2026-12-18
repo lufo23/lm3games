@@ -1,7 +1,7 @@
 // Contenido del juego: empresas, trabajos, cursos, gastos, etapas y noticias.
 // Todo es ficticio. Las cifras son un punto de partida para ajustar probando.
 
-import type { ExpenseCat, SectorId, StockDef, T } from './types';
+import type { ExpenseCat, FurnitureSlot, SectorId, StockDef, T } from './types';
 
 export const SECTORS: Record<SectorId, T> = {
   tech: { es: 'Tecnología', en: 'Tech' },
@@ -277,3 +277,74 @@ export const LESSONS: Record<string, { title: T; text: T }> = {
     text: { es: 'Si tu bienestar baja de 30 te puedes enfermar y perder días de sueldo. Buena comida y ocio ayudan.', en: 'Below 30 wellbeing you may get sick and lose paid days. Good food and leisure help.' },
   },
 };
+
+// ---------- Casa: muebles, decoración y personaje ----------
+
+
+export interface FurnitureLevel {
+  name: T;
+  price: number;
+  /** Multiplicador del efecto del mueble (dormir, comer, ánimo, estudio). */
+  power: number;
+  note: T;
+}
+
+export const FURNITURE: Record<FurnitureSlot, { name: T; levels: FurnitureLevel[] }> = {
+  bed: {
+    name: { es: 'Cama', en: 'Bed' },
+    levels: [
+      { name: { es: 'Colchón en el piso', en: 'Floor mattress' }, price: 0, power: 1, note: { es: 'Descansas, pero poco.', en: 'You rest, barely.' } },
+      { name: { es: 'Cama simple', en: 'Single bed' }, price: 180, power: 1.35, note: { es: 'Recuperas energía 35% más rápido.', en: 'Recover energy 35% faster.' } },
+      { name: { es: 'Cama doble', en: 'Double bed' }, price: 650, power: 1.7, note: { es: 'Recuperas energía 70% más rápido.', en: 'Recover energy 70% faster.' } },
+    ],
+  },
+  kitchen: {
+    name: { es: 'Cocina', en: 'Kitchen' },
+    levels: [
+      { name: { es: 'Cocinita vieja', en: 'Old stove' }, price: 0, power: 1, note: { es: 'La comida llena lo justo.', en: 'Food fills you up just enough.' } },
+      { name: { es: 'Cocina y refri nuevos', en: 'New stove and fridge' }, price: 300, power: 1.3, note: { es: 'Cada comida llena 30% más.', en: 'Each meal fills 30% more.' } },
+      { name: { es: 'Cocina de chef', en: "Chef's kitchen" }, price: 1200, power: 1.6, note: { es: 'Cada comida llena 60% más y te sube el ánimo.', en: 'Meals fill 60% more and lift your mood.' } },
+    ],
+  },
+  sofa: {
+    name: { es: 'Sala', en: 'Living room' },
+    levels: [
+      { name: { es: 'Cojín y TV vieja', en: 'Cushion and old TV' }, price: 0, power: 1, note: { es: 'Te distrae un poco.', en: 'A little distraction.' } },
+      { name: { es: 'Sofá y TV plana', en: 'Sofa and flat TV' }, price: 350, power: 1.4, note: { es: 'Ánimo 40% más rápido.', en: 'Mood 40% faster.' } },
+      { name: { es: 'Sofá gamer y consola', en: 'Gamer sofa and console' }, price: 1400, power: 1.9, note: { es: 'Ánimo casi al doble de rápido.', en: 'Mood almost twice as fast.' } },
+    ],
+  },
+  desk: {
+    name: { es: 'Escritorio y PC', en: 'Desk and PC' },
+    levels: [
+      { name: { es: 'Mesa y laptop vieja', en: 'Table and old laptop' }, price: 0, power: 1, note: { es: 'Funciona... casi siempre.', en: 'Works... most of the time.' } },
+      { name: { es: 'PC de escritorio', en: 'Desktop PC' }, price: 400, power: 1.25, note: { es: 'Estudias 25% más rápido.', en: 'Study 25% faster.' } },
+      { name: { es: 'Setup con 2 monitores', en: 'Dual monitor setup' }, price: 1500, power: 1.5, note: { es: 'Estudias 50% más rápido y ves la confiabilidad de los rumores.', en: 'Study 50% faster and see rumor reliability.' } },
+      { name: { es: 'Setup gamer RGB', en: 'RGB gamer setup' }, price: 5000, power: 1.8, note: { es: 'Estudias 80% más rápido y usar la PC te sube el ánimo.', en: 'Study 80% faster and using the PC lifts your mood.' } },
+    ],
+  },
+};
+
+export const FURNITURE_SLOTS: FurnitureSlot[] = ['bed', 'kitchen', 'sofa', 'desk'];
+
+export const DECO: { id: string; name: T; price: number }[] = [
+  { id: 'plant', name: { es: 'Planta', en: 'Plant' }, price: 40 },
+  { id: 'poster', name: { es: 'Póster de toro', en: 'Bull poster' }, price: 60 },
+  { id: 'rug', name: { es: 'Alfombra', en: 'Rug' }, price: 120 },
+  { id: 'lamp', name: { es: 'Lámpara de pie', en: 'Floor lamp' }, price: 90 },
+  { id: 'shelf', name: { es: 'Repisa con libros', en: 'Bookshelf' }, price: 200 },
+];
+
+/** Cada decoración suma ánimo extra a todo lo que haces. */
+export const DECO_FUN_BONUS = 0.06;
+
+export const SKINS = ['#f6d3b3', '#e8b48c', '#c98d5e', '#9c6640', '#6b4428'];
+export const HAIRS = ['#2b1d14', '#5a3a22', '#a0522d', '#e2b659', '#1f1f1f', '#c0392b', '#7b5cd6'];
+export const SHIRTS = ['#22c55e', '#3b82f6', '#ef4444', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f8fafc'];
+export const PANTS = ['#1e3a8a', '#1f2937', '#78350f', '#4b5563', '#065f46'];
+export const HAIR_STYLES: T[] = [
+  { es: 'Corto', en: 'Short' },
+  { es: 'Largo', en: 'Long' },
+  { es: 'Gorra', en: 'Cap' },
+  { es: 'Rapado', en: 'Buzz' },
+];

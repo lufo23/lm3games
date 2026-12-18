@@ -1,8 +1,8 @@
 # Bull Run
 
-Simulador de inversionista: empiezas con $0 y un trabajo de repartidor, pagas tus gastos,
-estudias para conseguir mejores trabajos, ahorras en el banco e inviertes en la bolsa
-mientras el mercado se mueve en tiempo real con noticias y rumores.
+Simulador de vida e inversionista: mueves a tu personaje por su casa (vista isométrica),
+lo cuidas (hambre, energía, ánimo), sales a trabajar y desde su PC inviertes en la bolsa,
+ahorras, te inscribes en cursos, eliges tus gastos y compras muebles y setup.
 
 Juego web (HTML5 + TypeScript). Funciona en PC y celular; más adelante se empaqueta para
 Google Play y Steam.
@@ -19,14 +19,19 @@ npm run build    # genera dist/index.html: el juego completo en un solo archivo
 ## Carpetas
 
 - `src/game/` — motor del juego: precios, sueldo, gastos, banco, noticias (sin pantalla).
-- `src/ui/` — pantallas, textos en español e inglés y formato de números.
+- `src/ui/` — la casa (`scene.ts`), el personaje (`avatar.ts`), la interfaz y la PC (`app.ts`), textos ES/EN.
 - `tests/` — pruebas del motor.
 
-## Qué trae el prototipo (fase 1a)
+## Qué trae el prototipo (v0.2)
 
-- Mercado en tiempo real con pausa y velocidades x1, x2, x4 (1 día = 20 segundos en x1).
+- Casa isométrica dibujada con código; el personaje se mueve con clic/toque, WASD o joystick.
+- Creador de personaje (nombre, piel, pelo, peinado, polo, pantalón).
+- Necesidades: hambre, energía y ánimo. Cama, cocina, sala, escritorio y puerta (trabajo).
+- Tienda de muebles con niveles y decoración.
+- Reloj del juego: 1 día ≈ 2 minutos en x1; dormir, trabajar y estudiar adelantan el reloj.
+- Mercado en tiempo real con pausa y velocidades x1, x2, x4.
 - 10 empresas ficticias en 5 sectores, con noticias, rumores, euforia y pánico.
-- Trabajo de repartidor que mejora con bici y cursos; sueldo diario.
+- Trabajo por turnos de 8 horas que mejora con bici y cursos.
 - Gastos semanales (vivienda, transporte, comida, ocio, seguro) que dan bienestar y contactos.
 - Cuenta de ahorro sin riesgo (4% al año) y deuda automática si no alcanza.
 - Etapas de vida, modo educativo y español/inglés.

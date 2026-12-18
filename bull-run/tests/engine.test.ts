@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TICKS_PER_DAY, buy, deposit, netWorth, newGame, sell, setExpense, setJob, startCourse, tick,
+  TICKS_PER_DAY, buy, buyFurniture, clockMinutes, deposit, netWorth, newGame, sell, setExpense, setJob,
+  startActivity, startCourse, tick,
 } from '../src/game/engine';
 
 const days = (s: ReturnType<typeof newGame>, n: number) => {
@@ -15,13 +16,54 @@ describe('motor de Bull Run', () => {
     expect(netWorth(s)).toBe(0);
   });
 
-  it('paga el sueldo y cobra gastos cada 7 días', () => {
+  it('cobra gastos cada 7 días', () => {
     const s = newGame(2);
-    s.expenses.leisure = 'gym'; // evita enfermedades por bajo bienestar
+    s.expenses.leisure = 'gym';
     days(s, 7);
     expect(s.lastWeek).not.toBeNull();
-    expect(s.lastWeek!.salary).toBeGreaterThan(0);
     expect(s.lastWeek!.expenses).toBe(35 + 15);
+  });
+
+  it('trabajar un turno paga y cansa', () => {
+    const s = newGame(8);
+    expect(clockMinutes(s)).toBe(7 * 60);
+    expect(startActivity(s, 'work').ok).toBe(true);
+    const e0 = s.needs.energy;
+    while (s.activity) tick(s);
+    expect(s.cash).toBe(24);
+    expect(s.needs.energy).toBeLessThan(e0);
+  });
+
+  it('dormir recupera energía y despierta a las 7:00', () => {
+    const s = newGame(9);
+    while (clockMinutes(s) !== 22 * 60) tick(s);
+    s.needs.energy = 20;
+    expect(startActivity(s, 'sleep').ok).toBe(true);
+    while (s.activity) tick(s);
+    expect(s.needs.energy).toBeGreaterThan(80);
+    expect(clockMinutes(s)).toBe(7 * 60);
+  });
+
+  it('el curso se completa estudiando en el escritorio', () => {
+    const s = newGame(10);
+    s.cash = 100;
+    startCourse(s, 'finance');
+    s.inbox = [];
+    let guard = 0;
+    while (!s.courses.includes('finance') && guard++ < 50) {
+      s.needs.energy = 100;
+      startActivity(s, 'study');
+      while (s.activity) tick(s);
+    }
+    expect(s.courses).toContain('finance');
+  });
+
+  it('comprar una mejor cama cuesta dinero', () => {
+    const s = newGame(11);
+    expect(buyFurniture(s, 'bed').ok).toBe(false);
+    s.cash = 200;
+    expect(buyFurniture(s, 'bed').ok).toBe(true);
+    expect(s.furniture.bed).toBe(1);
   });
 
   it('es determinista con la misma semilla', () => {
@@ -38,8 +80,7 @@ describe('motor de Bull Run', () => {
     s.cash = 1000;
     expect(buy(s, 'cfv', 1).ok).toBe(false);
     expect(startCourse(s, 'finance').ok).toBe(true);
-    days(s, 3);
-    expect(s.courses).toContain('finance');
+    s.courses.push('finance');
     expect(buy(s, 'cfv', 2).ok).toBe(true);
     expect(s.holdings.cfv.shares).toBe(2);
     expect(sell(s, 'cfv', 2).ok).toBe(true);
@@ -48,7 +89,7 @@ describe('motor de Bull Run', () => {
 
   it('el ahorro crece y nunca baja', () => {
     const s = newGame(4);
-    s.cash = 1000;
+    s.cash = 2000;
     deposit(s, 1000);
     days(s, 90);
     expect(s.savings).toBeGreaterThan(1000);
