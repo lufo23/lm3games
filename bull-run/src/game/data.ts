@@ -1,0 +1,279 @@
+// Contenido del juego: empresas, trabajos, cursos, gastos, etapas y noticias.
+// Todo es ficticio. Las cifras son un punto de partida para ajustar probando.
+
+import type { ExpenseCat, SectorId, StockDef, T } from './types';
+
+export const SECTORS: Record<SectorId, T> = {
+  tech: { es: 'Tecnología', en: 'Tech' },
+  food: { es: 'Comida', en: 'Food' },
+  energy: { es: 'Energía', en: 'Energy' },
+  fun: { es: 'Entretenimiento', en: 'Entertainment' },
+  health: { es: 'Salud', en: 'Health' },
+};
+
+export const STOCKS: StockDef[] = [
+  {
+    id: 'pxp', ticker: 'PXP', sector: 'tech', basePrice: 42, mu: 0.14, sigma: 0.55, dividend: 0, risk: 3,
+    name: { es: 'PixelPapá', en: 'PixelPapa' },
+    desc: { es: 'Hace celulares que se cargan con aplausos. Nadie sabe si funciona.', en: 'Makes phones that charge with clapping. Nobody knows if it works.' },
+  },
+  {
+    id: 'nbl', ticker: 'NBL', sector: 'tech', basePrice: 18, mu: 0.2, sigma: 0.8, dividend: 0, risk: 4,
+    name: { es: 'NubeLoca', en: 'CrazyCloud' },
+    desc: { es: 'Guarda tus fotos en una nube de verdad. A veces llueven.', en: 'Stores your photos in a real cloud. Sometimes they rain down.' },
+  },
+  {
+    id: 'tcr', ticker: 'TCR', sector: 'food', basePrice: 12, mu: 0.08, sigma: 0.35, dividend: 0.03, risk: 2,
+    name: { es: 'Taco Cohete', en: 'Rocket Taco' },
+    desc: { es: 'Tacos entregados en 7 minutos o te devuelven el taco.', en: 'Tacos delivered in 7 minutes or your taco back.' },
+  },
+  {
+    id: 'cfv', ticker: 'CFV', sector: 'food', basePrice: 7, mu: 0.07, sigma: 0.3, dividend: 0.04, risk: 1,
+    name: { es: 'Café Volcán', en: 'Volcano Coffee' },
+    desc: { es: 'Café tan fuerte que despierta a tu vecino.', en: 'Coffee so strong it wakes up your neighbor.' },
+  },
+  {
+    id: 'sol', ticker: 'SOL', sector: 'energy', basePrice: 25, mu: 0.12, sigma: 0.45, dividend: 0.02, risk: 2,
+    name: { es: 'SolSol Energía', en: 'SunSun Energy' },
+    desc: { es: 'Paneles solares que también funcionan de noche (dicen).', en: 'Solar panels that also work at night (they say).' },
+  },
+  {
+    id: 'ptp', ticker: 'PTP', sector: 'energy', basePrice: 55, mu: 0.05, sigma: 0.4, dividend: 0.05, risk: 2,
+    name: { es: 'PetroPato', en: 'Duck Petroleum' },
+    desc: { es: 'Petrolera antigua. Paga buenos dividendos y cuida a los patos.', en: 'Old oil company. Pays good dividends and protects ducks.' },
+  },
+  {
+    id: 'stz', ticker: 'STZ', sector: 'fun', basePrice: 30, mu: 0.1, sigma: 0.6, dividend: 0, risk: 3,
+    name: { es: 'StreamZzz', en: 'StreamZzz' },
+    desc: { es: 'Plataforma de videos para dormir. Sus usuarios no se van nunca.', en: 'Sleep video platform. Its users never leave.' },
+  },
+  {
+    id: 'gts', ticker: 'GTS', sector: 'fun', basePrice: 9, mu: 0.15, sigma: 0.7, dividend: 0, risk: 3,
+    name: { es: 'Gatitos Studio', en: 'Kitty Studios' },
+    desc: { es: 'Estudio de videojuegos donde todos los personajes son gatos.', en: 'Game studio where every character is a cat.' },
+  },
+  {
+    id: 'vtf', ticker: 'VTF', sector: 'health', basePrice: 15, mu: 0.09, sigma: 0.3, dividend: 0.025, risk: 1,
+    name: { es: 'Vitamina Feliz', en: 'Happy Vitamin' },
+    desc: { es: 'Vitaminas con sabor a helado. Las mamás las aman.', en: 'Ice cream flavored vitamins. Moms love them.' },
+  },
+  {
+    id: 'dbt', ticker: 'DBT', sector: 'health', basePrice: 70, mu: 0.16, sigma: 0.65, dividend: 0, risk: 3,
+    name: { es: 'DoctorBot', en: 'DoctorBot' },
+    desc: { es: 'Robots que atienden consultas. Recetan siesta para todo.', en: 'Robots that see patients. Prescribe naps for everything.' },
+  },
+];
+
+export const STOCK_BY_ID: Record<string, StockDef> = Object.fromEntries(STOCKS.map((s) => [s.id, s]));
+
+export interface JobDef {
+  id: string;
+  name: T;
+  pay: number;
+  needCourse?: string;
+  needItem?: string;
+  needTransport?: boolean;
+  soon?: boolean;
+}
+
+export const JOBS: JobDef[] = [
+  { id: 'courier_foot', name: { es: 'Repartidor a pie', en: 'Delivery on foot' }, pay: 120 },
+  { id: 'courier_bike', name: { es: 'Repartidor en bici', en: 'Bike courier' }, pay: 180, needItem: 'bike' },
+  { id: 'cashier', name: { es: 'Cajero', en: 'Cashier' }, pay: 250, needCourse: 'customer', needTransport: true },
+  { id: 'assistant', name: { es: 'Asistente administrativo', en: 'Office assistant' }, pay: 450, needCourse: 'technical', needTransport: true },
+  { id: 'analyst', name: { es: 'Analista', en: 'Analyst' }, pay: 900, needCourse: 'university', needTransport: true },
+  { id: 'manager', name: { es: 'Gerente', en: 'Manager' }, pay: 2000, soon: true },
+];
+
+export const JOB_BY_ID: Record<string, JobDef> = Object.fromEntries(JOBS.map((j) => [j.id, j]));
+
+export interface CourseDef {
+  id: string;
+  name: T;
+  desc: T;
+  cost: number;
+  days: number;
+  kind: 'work' | 'money';
+}
+
+export const COURSES: CourseDef[] = [
+  {
+    id: 'finance', kind: 'money', cost: 60, days: 2,
+    name: { es: 'Finanzas básicas', en: 'Money basics' },
+    desc: { es: 'Abre tu cuenta de inversión para comprar acciones.', en: 'Opens your brokerage account to buy stocks.' },
+  },
+  {
+    id: 'customer', kind: 'work', cost: 200, days: 7,
+    name: { es: 'Atención al cliente', en: 'Customer service' },
+    desc: { es: 'Te permite trabajar de cajero.', en: 'Lets you work as a cashier.' },
+  },
+  {
+    id: 'news', kind: 'money', cost: 400, days: 6,
+    name: { es: 'Análisis de noticias', en: 'News analysis' },
+    desc: { es: 'Muestra qué tan confiable parece cada rumor.', en: 'Shows how reliable each rumor looks.' },
+  },
+  {
+    id: 'technical', kind: 'work', cost: 1500, days: 30,
+    name: { es: 'Curso técnico', en: 'Technical course' },
+    desc: { es: 'Te permite ser asistente administrativo.', en: 'Lets you become an office assistant.' },
+  },
+  {
+    id: 'university', kind: 'work', cost: 8000, days: 120,
+    name: { es: 'Carrera universitaria', en: 'University degree' },
+    desc: { es: 'Te permite ser analista.', en: 'Lets you become an analyst.' },
+  },
+];
+
+export const COURSE_BY_ID: Record<string, CourseDef> = Object.fromEntries(COURSES.map((c) => [c.id, c]));
+
+export interface ExpenseOpt {
+  id: string;
+  name: T;
+  /** Costo semanal. */
+  cost: number;
+  /** Bienestar que suma o resta. */
+  well: number;
+  /** Bonus de velocidad de estudio. */
+  study?: number;
+  /** Contactos que gana por semana. */
+  contacts?: number;
+  /** Objeto que hay que comprar una vez. */
+  item?: { id: string; price: number };
+  note: T;
+}
+
+export const EXPENSES: Record<ExpenseCat, { name: T; options: ExpenseOpt[] }> = {
+  housing: {
+    name: { es: 'Vivienda', en: 'Housing' },
+    options: [
+      { id: 'parents', cost: 0, well: 0, name: { es: 'Casa de tus padres', en: "Parents' house" }, note: { es: 'Gratis, pero sin espacio para estudiar.', en: 'Free, but no room to study.' } },
+      { id: 'room', cost: 60, well: 5, study: 0.1, name: { es: 'Cuarto alquilado', en: 'Rented room' }, note: { es: '+5 bienestar, estudias 10% más rápido.', en: '+5 wellbeing, study 10% faster.' } },
+      { id: 'apartment', cost: 180, well: 12, study: 0.25, name: { es: 'Departamento', en: 'Apartment' }, note: { es: '+12 bienestar, estudias 25% más rápido.', en: '+12 wellbeing, study 25% faster.' } },
+      { id: 'house', cost: 500, well: 20, study: 0.35, contacts: 1, name: { es: 'Casa', en: 'House' }, note: { es: '+20 bienestar, estudio +35%, +1 contacto por semana.', en: '+20 wellbeing, study +35%, +1 contact per week.' } },
+    ],
+  },
+  transport: {
+    name: { es: 'Transporte', en: 'Transport' },
+    options: [
+      { id: 'foot', cost: 0, well: 0, name: { es: 'A pie', en: 'On foot' }, note: { es: 'Gratis. Solo trabajos cerca de casa.', en: 'Free. Only jobs near home.' } },
+      { id: 'bike', cost: 5, well: 4, item: { id: 'bike', price: 150 }, name: { es: 'Bicicleta', en: 'Bicycle' }, note: { es: 'Compra única de $150. Desbloquea repartidor en bici.', en: 'One time $150. Unlocks bike courier.' } },
+      { id: 'bus', cost: 20, well: 0, name: { es: 'Transporte público', en: 'Public transport' }, note: { es: 'Llegas a trabajos en la ciudad.', en: 'Reach jobs in the city.' } },
+      { id: 'moto', cost: 35, well: 6, item: { id: 'moto', price: 1200 }, contacts: 1, name: { es: 'Moto', en: 'Motorbike' }, note: { es: 'Compra única de $1.200. +6 bienestar, +1 contacto por semana.', en: 'One time $1,200. +6 wellbeing, +1 contact per week.' } },
+    ],
+  },
+  food: {
+    name: { es: 'Comida', en: 'Food' },
+    options: [
+      { id: 'basic', cost: 35, well: 0, name: { es: 'Básica', en: 'Basic' }, note: { es: 'Lo justo para vivir.', en: 'Just enough to live.' } },
+      { id: 'healthy', cost: 65, well: 12, name: { es: 'Saludable', en: 'Healthy' }, note: { es: '+12 bienestar: te enfermas menos.', en: '+12 wellbeing: you get sick less.' } },
+      { id: 'restaurants', cost: 140, well: 15, contacts: 1, name: { es: 'Restaurantes', en: 'Restaurants' }, note: { es: '+15 bienestar, +1 contacto por semana.', en: '+15 wellbeing, +1 contact per week.' } },
+    ],
+  },
+  leisure: {
+    name: { es: 'Ocio', en: 'Leisure' },
+    options: [
+      { id: 'none', cost: 0, well: -8, name: { es: 'Nada', en: 'Nothing' }, note: { es: '-8 bienestar: el estrés se acumula.', en: '-8 wellbeing: stress builds up.' } },
+      { id: 'gym', cost: 15, well: 12, name: { es: 'Gimnasio', en: 'Gym' }, note: { es: '+12 bienestar.', en: '+12 wellbeing.' } },
+      { id: 'outings', cost: 45, well: 4, contacts: 2, name: { es: 'Salidas con amigos', en: 'Going out with friends' }, note: { es: '+4 bienestar, +2 contactos por semana: mejores rumores.', en: '+4 wellbeing, +2 contacts per week: better rumors.' } },
+    ],
+  },
+  insurance: {
+    name: { es: 'Seguro', en: 'Insurance' },
+    options: [
+      { id: 'none', cost: 0, well: 0, name: { es: 'Sin seguro', en: 'No insurance' }, note: { es: 'Pagas completos los gastos sorpresa.', en: 'You pay surprise costs in full.' } },
+      { id: 'basic', cost: 10, well: 2, name: { es: 'Seguro básico', en: 'Basic insurance' }, note: { es: 'Cubre el 80% de los gastos sorpresa.', en: 'Covers 80% of surprise costs.' } },
+    ],
+  },
+};
+
+export const EXPENSE_CATS: ExpenseCat[] = ['housing', 'transport', 'food', 'leisure', 'insurance'];
+
+export const STAGES: { min: number; name: T; life: T }[] = [
+  { min: -Infinity, name: { es: 'Estudiante', en: 'Student' }, life: { es: 'Vives con tus padres y vas a pie.', en: 'You live with your parents and walk everywhere.' } },
+  { min: 10_000, name: { es: 'Pequeño inversor', en: 'Small investor' }, life: { es: 'Tienes tu propio espacio y algo ahorrado.', en: 'You have your own place and some savings.' } },
+  { min: 100_000, name: { es: 'Inversor serio', en: 'Serious investor' }, life: { es: 'Auto propio y oficina en casa.', en: 'Your own car and a home office.' } },
+  { min: 1_000_000, name: { es: 'Millonario', en: 'Millionaire' }, life: { es: 'Casa grande y oficina en el centro.', en: 'Big house and a downtown office.' } },
+  { min: 10_000_000, name: { es: 'Magnate', en: 'Tycoon' }, life: { es: 'Penthouse y yate.', en: 'Penthouse and a yacht.' } },
+  { min: 100_000_000, name: { es: 'Leyenda', en: 'Legend' }, life: { es: 'Isla privada.', en: 'A private island.' } },
+];
+
+/** Noticias por sector. {n} se reemplaza por el nombre de la empresa. */
+export const NEWS_GOOD: T[] = [
+  { es: '{n} vende el doble de lo esperado este mes', en: '{n} sells twice as much as expected this month' },
+  { es: '{n} firma un contrato gigante con el gobierno', en: '{n} signs a giant government contract' },
+  { es: 'Un famoso influencer dice que ama {n}', en: 'A famous influencer says they love {n}' },
+  { es: '{n} lanza un producto que se agota en 3 horas', en: '{n} launches a product that sells out in 3 hours' },
+];
+export const NEWS_BAD: T[] = [
+  { es: '{n} retira un producto defectuoso del mercado', en: '{n} recalls a defective product' },
+  { es: 'El jefe de {n} renuncia de sorpresa', en: 'The CEO of {n} quits by surprise' },
+  { es: '{n} gana menos de lo esperado', en: '{n} earns less than expected' },
+  { es: 'Multan a {n} por publicidad engañosa', en: '{n} fined for misleading ads' },
+];
+export const RUMORS_UP: T[] = [
+  { es: 'Un amigo dice que {n} va a ser comprada por una gigante', en: 'A friend says {n} is about to be bought by a giant' },
+  { es: 'En un foro aseguran que {n} tiene un invento secreto', en: 'A forum swears {n} has a secret invention' },
+];
+export const RUMORS_DOWN: T[] = [
+  { es: 'Dicen que {n} está escondiendo pérdidas', en: 'People say {n} is hiding losses' },
+  { es: 'Un primo jura que {n} va a cerrar tiendas', en: 'A cousin swears {n} is closing stores' },
+];
+
+export const SECTOR_NEWS: { tone: 'good' | 'bad'; text: T }[] = [
+  { tone: 'good', text: { es: 'Boom en el sector {s}: todos quieren invertir', en: 'Boom in the {s} sector: everyone wants in' } },
+  { tone: 'bad', text: { es: 'Nueva ley complica al sector {s}', en: 'New law hurts the {s} sector' } },
+];
+
+export const EVENTS = {
+  boom: { es: 'EUFORIA EN LA BOLSA: todo sube y todos se creen genios', en: 'MARKET EUPHORIA: everything goes up and everyone feels like a genius' },
+  panic: { es: 'PÁNICO MUNDIAL: los mercados caen en todo el planeta', en: 'GLOBAL PANIC: markets fall all over the planet' },
+  calm: { es: 'El mercado vuelve a la calma', en: 'The market calms down again' },
+} satisfies Record<string, T>;
+
+/** Explicaciones del modo educativo: 2 líneas y un ejemplo. */
+export const LESSONS: Record<string, { title: T; text: T }> = {
+  salary: {
+    title: { es: 'Sueldo', en: 'Salary' },
+    text: { es: 'Es el dinero que recibes por trabajar. Al empezar es tu única fuente de dinero para invertir.', en: 'The money you get for working. At first it is your only source of money to invest.' },
+  },
+  expenses: {
+    title: { es: 'Presupuesto', en: 'Budget' },
+    text: { es: 'Primero cubre tus gastos, luego ahorra y después invierte. Si gastas más de lo que ganas, te endeudas.', en: 'Cover your costs first, then save, then invest. Spend more than you earn and you go into debt.' },
+  },
+  savings: {
+    title: { es: 'Ahorro', en: 'Savings' },
+    text: { es: 'El banco te paga un interés pequeño y tu dinero nunca baja. Ideal para tu fondo de emergencia.', en: 'The bank pays you a small interest and your money never goes down. Ideal for an emergency fund.' },
+  },
+  interest: {
+    title: { es: 'Interés compuesto', en: 'Compound interest' },
+    text: { es: 'Los intereses también ganan intereses. Con tiempo, un poco se vuelve mucho.', en: 'Interest earns interest too. Given time, a little becomes a lot.' },
+  },
+  stock: {
+    title: { es: 'Acción', en: 'Stock' },
+    text: { es: 'Es un pedacito de una empresa. Si la empresa vale más, tu acción vale más. Si vale menos, pierdes.', en: 'A tiny piece of a company. If the company is worth more, so is your share. If less, you lose.' },
+  },
+  commission: {
+    title: { es: 'Comisión', en: 'Fee' },
+    text: { es: 'Cada compra o venta cuesta $1. Comprar y vender muy seguido se come tus ganancias.', en: 'Each buy or sell costs $1. Trading too often eats your profits.' },
+  },
+  dividend: {
+    title: { es: 'Dividendo', en: 'Dividend' },
+    text: { es: 'Algunas empresas reparten parte de sus ganancias a sus accionistas. Te pagan solo por tener la acción.', en: 'Some companies share profits with shareholders. You get paid just for holding the stock.' },
+  },
+  rumor: {
+    title: { es: 'Rumores', en: 'Rumors' },
+    text: { es: 'Un rumor puede ser verdad o una trampa. Si todos compran por un rumor, el precio sube antes de que sepas la verdad.', en: 'A rumor can be true or a trap. If everyone buys on a rumor, the price rises before you know the truth.' },
+  },
+  panic: {
+    title: { es: 'Pánico', en: 'Panic' },
+    text: { es: 'En una crisis todo cae. Los que venden por miedo suelen vender barato.', en: 'In a crisis everything falls. Those who sell in fear usually sell cheap.' },
+  },
+  debt: {
+    title: { es: 'Deuda', en: 'Debt' },
+    text: { es: 'No alcanzó el dinero y el banco te prestó. La deuda cobra 1% por semana: págala pronto.', en: 'You ran short and the bank lent you money. Debt costs 1% per week: pay it off soon.' },
+  },
+  wellbeing: {
+    title: { es: 'Bienestar', en: 'Wellbeing' },
+    text: { es: 'Si tu bienestar baja de 30 te puedes enfermar y perder días de sueldo. Buena comida y ocio ayudan.', en: 'Below 30 wellbeing you may get sick and lose paid days. Good food and leisure help.' },
+  },
+};

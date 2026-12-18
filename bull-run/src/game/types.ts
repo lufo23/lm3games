@@ -1,0 +1,118 @@
+// Tipos del juego. Todo el estado de una partida cabe en GameState,
+// que se guarda tal cual en el dispositivo.
+
+export type Lang = 'es' | 'en';
+/** Texto en los dos idiomas. */
+export type T = { es: string; en: string };
+
+export type SectorId = 'tech' | 'food' | 'energy' | 'fun' | 'health';
+export type ExpenseCat = 'housing' | 'transport' | 'food' | 'leisure' | 'insurance';
+export type Speed = 0 | 1 | 2 | 4;
+
+export interface StockDef {
+  id: string;
+  ticker: string;
+  name: T;
+  sector: SectorId;
+  desc: T;
+  basePrice: number;
+  /** Tendencia anual (0.1 = +10% al año). */
+  mu: number;
+  /** Volatilidad anual. */
+  sigma: number;
+  /** Dividendo anual como fracción del precio. */
+  dividend: number;
+  risk: 1 | 2 | 3 | 4;
+}
+
+export interface StockState {
+  price: number;
+  /** Precio de cierre de cada día (últimos 120). */
+  history: number[];
+  /** Precios del día en curso, uno por tick. */
+  intraday: number[];
+  /** Impacto pendiente (en logaritmo) que se reparte en los próximos ticks. */
+  pending: number;
+  pendingTicks: number;
+}
+
+export interface Holding {
+  shares: number;
+  /** Lo que costó en total (para saber cuánto ganas o pierdes). */
+  cost: number;
+}
+
+export type NewsKind = 'news' | 'rumor' | 'event' | 'life';
+export type Tone = 'good' | 'bad' | 'neutral';
+
+export interface NewsItem {
+  id: number;
+  day: number;
+  kind: NewsKind;
+  tone: Tone;
+  text: T;
+  /** Para rumores: si al final era verdad (se revela después). */
+  truth?: boolean;
+  revealed?: boolean;
+  /** Pista de confiabilidad (con el curso de análisis de noticias). */
+  hint?: number;
+}
+
+export interface Scheduled {
+  day: number;
+  /** id de acción, 'sector:<id>' o 'all'. */
+  target: string;
+  impact: number;
+  ticks: number;
+  /** Rumor que se resuelve con este efecto. */
+  rumorId?: number;
+}
+
+export interface Notice {
+  kind: 'learn' | 'info' | 'good' | 'bad';
+  text: T;
+  title?: T;
+}
+
+export interface WeekSummary {
+  salary: number;
+  dividends: number;
+  interest: number;
+  expenses: number;
+  surprise: number;
+}
+
+export interface GameState {
+  version: 1;
+  rng: number;
+  tick: number;
+  /** Días del juego transcurridos (con decimales). */
+  day: number;
+  cash: number;
+  savings: number;
+  debt: number;
+  stocks: Record<string, StockState>;
+  holdings: Record<string, Holding>;
+  jobId: string;
+  jobDays: number;
+  courses: string[];
+  studying: { id: string; progress: number } | null;
+  expenses: Record<ExpenseCat, string>;
+  owned: string[];
+  wellbeing: number;
+  contacts: number;
+  news: NewsItem[];
+  nextNewsId: number;
+  nextNewsDay: number;
+  scheduled: Scheduled[];
+  regime: { kind: 'normal' | 'boom' | 'panic'; until: number };
+  /** Patrimonio al final de cada día (últimos 180). */
+  netHistory: number[];
+  week: WeekSummary;
+  lastWeek: WeekSummary | null;
+  /** Conceptos del modo educativo ya explicados. */
+  learned: string[];
+  inbox: Notice[];
+  bestStage: number;
+  settings: { lang: Lang; edu: boolean; speed: Speed };
+}
