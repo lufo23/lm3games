@@ -271,7 +271,7 @@ describe('motor de Bull Run', () => {
     s.expenses.leisure = 'outings';
     days(s, 7);
     expect(s.debt).toBeGreaterThan(0);
-    expect(s.cash).toBeLessThan(60); // solo premios de misiones y regalos
+    expect(s.cash - s.levelUps.reduce((t, l) => t + l.cash, 0)).toBeLessThan(60); // solo premios de misiones y regalos
   });
 
   it('la bici se compra y desbloquea un mejor trabajo', () => {

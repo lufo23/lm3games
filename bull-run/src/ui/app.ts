@@ -7,12 +7,13 @@ import {
   LESSONS, PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
 } from '../game/data';
 import {
-  activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyCloth, optCost, jobPay, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
+  activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyCloth, optCost, jobPay, homePrice, homeValue, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { EVENT_BY_ID } from '../game/events';
 import { CHAPTERS, goalDone } from '../game/chapters';
+import { openCase, streakReward, viewTier, VIEW_NAMES, xpNeeded, type CaseReward } from '../game/progress';
 import { REGIONS, REGION_BY_ID, regionOf } from '../game/regions';
 import { CLOTHES, CLOTH_SLOTS, effectText, outfitEffect } from '../game/clothes';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
@@ -79,6 +80,8 @@ interface UI {
   skip: boolean;
   notes: Note[];
   floats: { id: number; amount: number; until: number }[];
+  caseOpen: { gold: boolean; reward: CaseReward | null; at: number } | null;
+  streakShow: { streak: number; cash: number; gold: boolean; case: boolean } | null;
 }
 
 interface Note { id: number; text: string; kind: 'good' | 'bad' | 'info' | 'msg' | 'learn'; until: number; notice?: Notice; }
@@ -97,7 +100,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
+  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], caseOpen: null, streakShow: null, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
@@ -193,7 +196,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const paused = !inGame() || ui.pause || !!ui.panel || s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone;
+    const paused = !inGame() || ui.pause || !!ui.panel || s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone || !!ui.caseOpen || !!ui.streakShow || (inGame() && !creating() && s.levelUps.length > 0);
     const sp = s.settings.speed;
     if (!paused && sp > 0) {
       const a = s.activity;
@@ -241,7 +244,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (ui.notes.length && ui.notes.some((x) => x.until < now)) ui.notes = ui.notes.filter((x) => x.until >= now);
     scene.render(dt);
     drawPreview();
-    if (inGame() && !creating()) updateTutorial();
+    if (inGame() && !creating()) { updateTutorial(); progressTick(); }
     if (now - lastRender > 200) {
       if (inGame() && !creating()) {
         const fresh = updateMeta(meta, s, netWorth(s));
@@ -328,6 +331,39 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         break;
       }
       case 'wallet': ui.wallet = !ui.wallet; break;
+      case 'levelOk': s.levelUps.shift(); break;
+      case 'streakOk': ui.streakShow = null; break;
+      case 'caseOpen': {
+        const gold = arg === 'gold';
+        if (ui.caseOpen) {
+          if (ui.caseOpen.reward) ui.caseOpen = null;
+          break;
+        }
+        if (gold ? s.cases.gold <= 0 : s.cases.normal <= 0) break;
+        ui.caseOpen = { gold, reward: null, at: performance.now() };
+        setTimeout(() => {
+          if (!ui.caseOpen || ui.caseOpen.reward) return;
+          ui.caseOpen.reward = openCase(s, gold, Math.random);
+          sfx('success');
+          saveGame(s);
+          render();
+        }, 1100);
+        break;
+      }
+      case 'caseClose': if (ui.caseOpen?.reward) ui.caseOpen = null; break;
+      case 'caseNext': {
+        if (!ui.caseOpen?.reward) break;
+        const gold = s.cases.gold > 0;
+        ui.caseOpen = { gold, reward: null, at: performance.now() };
+        setTimeout(() => {
+          if (!ui.caseOpen || ui.caseOpen.reward) return;
+          ui.caseOpen.reward = openCase(s, gold, Math.random);
+          sfx('success');
+          saveGame(s);
+          render();
+        }, 1100);
+        break;
+      }
       case 'skip': ui.skip = !ui.skip; break;
       case 'offer': { const r = acceptOffer(s, n); if (r.ok) { sfx('coin'); if (s.activity?.kind === 'out') { ui.phone = false; s.phone.forEach((x) => (x.read = true)); } } return run(r); }
       case 'expense': {
@@ -526,17 +562,147 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       <p>${es() ? 'Dinero en tu bolsillo. Con esto pagas comida, gastos y muebles, y compras acciones.' : 'Money in your pocket. You pay food, bills and furniture and buy stocks with it.'}</p>
       <div class="kv"><span>📈 ${es() ? 'Invertido' : 'Invested'}</span><b>${m(inv)}</b></div>
       <p>${es() ? `Banco ${m(s.savings, 0)} + acciones y otros ${m(portfolioValue(s), 0)}. Crece solo, pero para gastarlo primero lo sacas del banco o vendes.` : `Bank ${m(s.savings, 0)} + stocks and others ${m(portfolioValue(s), 0)}. It grows by itself, but you must withdraw or sell to spend it.`}</p>
+      ${homeValue(s) ? `<div class="kv"><span>🏠 ${es() ? 'Tu casa' : 'Your home'}</span><b>${m(homeValue(s))}</b></div><p>${es() ? 'Lo que te darían si la vendes.' : 'What you would get if you sold it.'}</p>` : ''}
       ${s.debt > 0 ? `<div class="kv"><span>💳 ${es() ? 'Deuda' : 'Debt'}</span><b class="neg">−${m(s.debt)}</b></div>` : ''}
       <div class="kv tot"><span>💎 ${es() ? 'Patrimonio' : 'Net worth'}</span><b>${m(nw)}</b></div>
-      <p>${es() ? 'Efectivo + invertido − deudas. Es tu riqueza total: cuenta para tus metas y para llegar al millón.' : 'Cash + invested − debts. Your total wealth: it counts for your goals and the million.'}</p>
+      <p>${es() ? 'Efectivo + invertido + tu casa − deudas. Es tu riqueza total: cuenta para tus metas y para llegar al millón.' : 'Cash + invested + your home − debts. Your total wealth: it counts for your goals and the million.'}</p>
       <p class="muted small">${es() ? 'Toca para cerrar' : 'Tap to close'}</p>
     </div>` : '';
     return `<div class="wallet" role="button" tabindex="0" data-act="wallet" aria-expanded="${ui.wallet}" aria-label="${es() ? 'Ver tu dinero' : 'See your money'}">
       <div class="wchip cash"><span>💵 ${es() ? 'Efectivo' : 'Cash'}</span><b>${m(s.cash, 0)}</b>${floats}</div>
       <div class="wchip inv"><span>📈 ${es() ? 'Invertido' : 'Invested'}</span><b>${m(inv, 0)}</b></div>
       <div class="wchip nw"><span>💎 ${es() ? 'Patrimonio' : 'Net worth'}</span><b>${m(nw, 0)}</b></div>
+      <div class="wspark" title="${es() ? 'Tu patrimonio en los últimos 14 días' : 'Your net worth over the last 14 days'}">${sparkline([...s.netHistory.slice(-13), nw], 44, 22)}</div>
       <div class="wq" aria-hidden="true">?</div>
     </div>${pop}`;
+  }
+
+  // ---------- Progreso: nivel, maletines, racha, avisos de meta cerca ----------
+  let streakChecked = false;
+  let prevTier = -1;
+  const nudged = new Set<string>();
+  let lastNudge = 0;
+
+  function localDay(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function progressTick() {
+    const now = performance.now();
+    if (!streakChecked && !s.gameOver) {
+      streakChecked = true;
+      const today = localDay();
+      if (meta.lastDay !== today) {
+        const y = new Date();
+        y.setDate(y.getDate() - 1);
+        meta.streak = meta.lastDay === localDay(y) ? meta.streak + 1 : 1;
+        meta.lastDay = today;
+        const r = streakReward(meta.streak);
+        s.cash += r.cash;
+        if (r.gold) s.cases.gold++;
+        if (r.case) s.cases.normal++;
+        ui.streakShow = { streak: meta.streak, ...r };
+        saveMeta(meta);
+        saveGame(s);
+      }
+    }
+    const nw = netWorth(s);
+    const tier = viewTier(nw);
+    if (prevTier >= 0 && tier > prevTier) {
+      pushNote(`🪟 ${es() ? '¡Tu vida mejora! Ahora tu ventana da a' : 'Life is getting better! Your window now looks at'} ${VIEW_NAMES[tier][L()]}.`, 'good', undefined, 6000);
+      sfx('success');
+    }
+    if (prevTier < 0 || tier > prevTier) prevTier = tier;
+    // Aviso cuando una meta del capítulo está por cumplirse.
+    const ch = CHAPTERS[s.chapter];
+    if (ch && s.tutorial < 0 && now - lastNudge > 4000) {
+      ch.goals.forEach((g, i) => {
+        const key = `${s.chapter}:${i}`;
+        if (nudged.has(key)) return;
+        const [a, b] = g.progress(s, nw);
+        if (a >= b) { nudged.add(key); return; }
+        if (b > 1 && a / b >= 0.8) {
+          nudged.add(key);
+          lastNudge = now;
+          pushNote(`🔥 ${es() ? '¡Casi! Te falta poco' : 'Almost there'}: ${g.text[L()]}`, 'good', undefined, 5500);
+        }
+      });
+    }
+  }
+
+  function whoBox(nw: number) {
+    const need = xpNeeded(s.level);
+    const pct = Math.min(100, (s.xp / need) * 100);
+    const cases = s.cases.gold + s.cases.normal;
+    return `<div class="who" title="${es() ? `Experiencia: ${s.xp}/${need}` : `XP: ${s.xp}/${need}`}">
+        <div class="whotop"><span class="lvl">${es() ? 'Nv' : 'Lv'} ${s.level}</span><b>${esc(s.avatar.name)}</b>
+        ${cases ? `<button class="casebtn ${s.cases.gold ? 'gold' : ''}" data-act="caseOpen" data-arg="${s.cases.gold ? 'gold' : 'normal'}" aria-label="${es() ? 'Abrir maletín' : 'Open briefcase'}">💼<i>${cases}</i></button>` : ''}</div>
+        <div class="xpbar"><i style="width:${pct.toFixed(1)}%"></i></div>
+        <span>${esc(STAGES[stageIndex(nw)].name[L()])}</span>
+      </div>`;
+  }
+
+  function confetti(n = 28) {
+    const colors = ['#22c55e', '#f5b942', '#3b82f6', '#ec4899', '#a78bfa', '#f97316'];
+    return `<div class="confetti" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${colors[i % colors.length]};animation-delay:${((i * 13) % 10) / 10}s;animation-duration:${1.8 + ((i * 7) % 10) / 10}s"></i>`).join('')}</div>`;
+  }
+
+  function rewardText(r: CaseReward) {
+    switch (r.kind) {
+      case 'cash': return { icon: '💵', text: `+${m(r.amount, 0)}` };
+      case 'xp': return { icon: '⭐', text: `+${r.amount} ${es() ? 'de experiencia' : 'XP'}` };
+      case 'cloth': return { icon: '👕', text: `${es() ? 'Ropa nueva' : 'New clothes'}: ${r.name[L()]}` };
+      case 'deco': return { icon: '🪴', text: `${es() ? 'Decoración' : 'Decor'}: ${r.name[L()]}` };
+    }
+  }
+
+  function progressOverlay() {
+    if (creating() || !inGame()) return '';
+    if (ui.caseOpen) {
+      const c = ui.caseOpen;
+      const r = c.reward ? rewardText(c.reward) : null;
+      return `<div class="overlay" data-act="caseClose"><div class="modal casebox ${c.gold ? 'gold' : ''}" role="dialog" aria-modal="true" data-act="noop">
+        ${r ? confetti(22) : ''}
+        <div class="eyebrow">${c.gold ? (es() ? 'Maletín dorado' : 'Golden briefcase') : (es() ? 'Maletín de premio' : 'Prize briefcase')}</div>
+        <div class="bigcase ${r ? 'opened' : 'shake'}">${r ? r.icon : '💼'}</div>
+        ${r ? `<h2>${esc(r.text)}</h2><button class="btn" data-act="caseClose">${es() ? '¡Genial!' : 'Awesome!'}</button>
+          ${s.cases.gold + s.cases.normal ? `<button class="btn ghost" data-act="caseNext">${es() ? `Abrir otro (${s.cases.gold + s.cases.normal})` : `Open another (${s.cases.gold + s.cases.normal})`}</button>` : ''}`
+          : `<h2>${es() ? 'Abriendo…' : 'Opening…'}</h2>`}
+      </div></div>`;
+    }
+    if (ui.modal || s.event || s.crisis) return '';
+    if (ui.streakShow) {
+      const st = ui.streakShow;
+      const d = ((st.streak - 1) % 7) + 1;
+      const days = Array.from({ length: 7 }, (_, i) => {
+        const r = streakReward(i + 1);
+        const label = r.gold ? '🏆' : r.case ? '💼' : `$${r.cash}`;
+        return `<li class="${i + 1 < d ? 'got' : i + 1 === d ? 'now' : ''}"><small>${es() ? 'Día' : 'Day'} ${i + 1}</small><b>${label}</b></li>`;
+      }).join('');
+      const prize = [st.cash ? `+${m(st.cash, 0)}` : '', st.case ? (es() ? 'un maletín' : 'a briefcase') : '', st.gold ? (es() ? 'un maletín dorado' : 'a golden briefcase') : ''].filter(Boolean).join(es() ? ' y ' : ' and ');
+      return `<div class="overlay"><div class="modal good streakbox" role="dialog" aria-modal="true">
+        <div class="eyebrow">${es() ? 'Racha diaria' : 'Daily streak'}</div>
+        <h2>🔥 ${st.streak} ${es() ? (st.streak === 1 ? 'día jugando' : 'días seguidos') : (st.streak === 1 ? 'day played' : 'days in a row')}</h2>
+        <ul class="streak">${days}</ul>
+        <p>${es() ? `Premio de hoy: ${prize}. Vuelve mañana para el siguiente. Si faltas un día, la racha empieza de nuevo.` : `Today's prize: ${prize}. Come back tomorrow for the next one. Miss a day and the streak restarts.`}</p>
+        <button class="btn" data-act="streakOk">${es() ? '¡A jugar!' : "Let's play!"}</button>
+      </div></div>`;
+    }
+    const lu = s.levelUps[0];
+    if (lu) {
+      const perks = [`💵 +${m(lu.cash, 0)}`, `📈 ${es() ? `Sueldo +${Math.min(30, lu.level - 1)}% por tu experiencia` : `Pay +${Math.min(30, lu.level - 1)}% from experience`}`];
+      if (lu.case) perks.push(`💼 ${es() ? 'Un maletín de premio' : 'A prize briefcase'}`);
+      if (lu.gold) perks.push(`🏆 ${es() ? 'Un maletín dorado' : 'A golden briefcase'}`);
+      return `<div class="overlay"><div class="modal good levelbox" role="dialog" aria-modal="true">
+        ${confetti()}
+        <div class="eyebrow">${es() ? '¡Subiste de nivel!' : 'Level up!'}</div>
+        <div class="lvlbig">${lu.level}</div>
+        <h2>${es() ? `¡Nivel ${lu.level}!` : `Level ${lu.level}!`}</h2>
+        <ul class="perks">${perks.map((p) => `<li>${p}</li>`).join('')}</ul>
+        <button class="btn" data-act="levelOk">${es() ? '¡Genial!' : 'Awesome!'}</button>
+      </div></div>`;
+    }
+    return '';
   }
 
   function hud() {
@@ -546,7 +712,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     const canSkip = s.tutorial < 0 && !s.autopilot;
     return `<header class="hud">
       <div class="hrow">
-        <div class="who"><b>${esc(s.avatar.name)}</b><span>${esc(STAGES[stageIndex(nw)].name[L()])}</span></div>
+        ${whoBox(nw)}
         ${wallet()}
         <div class="clock"><b>${clock()}</b><span>${esc(WEEKDAYS[weekday(s)][L()])} · ${tx('day')} ${day}</span></div>
         <div class="controls">
@@ -826,14 +992,20 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     const cur = s.expenses.housing;
     const idx = HOMES.findIndex((h) => h.id === cur);
     const opts = EXPENSES.housing.options;
+    const sale = homeValue(s);
     return `<div class="card wide"><h2>${es() ? 'Tu casa' : 'Your home'}</h2>
-      <p class="muted small">${es() ? 'Al mudarte pagas la primera semana de alquiler. Después se cobra cada viernes con los gastos. Te llevas tus muebles.' : 'When you move you pay the first week of rent. After that it is charged every Friday with your costs. Your furniture comes with you.'}</p>
+      <p class="muted small">${es() ? 'Las casas se compran con un solo pago y son tuyas: no pagas alquiler y suman a tu patrimonio. Al mudarte vendes la anterior al 70% de su precio. Te llevas tus muebles.' : 'Homes are bought with one payment and are yours: no rent, and they add to your net worth. When you move you sell the old one at 70% of its price. Your furniture comes with you.'}</p>
+      ${sale ? `<p class="small">${es() ? 'Tu casa actual vale' : 'Your current home is worth'} <b>${m(sale, 0)}</b></p>` : ''}
       <ul class="opts">${HOMES.map((h, i) => {
         if (i > idx + 1) return '';
         const o = opts.find((x) => x.id === h.id)!;
+        const price = homePrice(s, h.id);
+        const pay = price - sale;
         const places = h.places.map((pl) => PLACE_NAME[pl][L()]).join(' · ');
-        return `<li class="${h.id === cur ? 'cur' : ''}"><div><b>${esc(o.name[L()])}</b><span class="muted small">${o.cost ? `${m(optCost(s, o.cost), 0)} ${es() ? 'por semana' : 'a week'}` : (es() ? 'Gratis' : 'Free')} · ${h.w}×${h.h}${places ? ` · ${esc(places)}` : ''}</span><span class="muted small">${esc(o.note[L()])}</span></div>
-          ${h.id === cur ? `<span class="pill">${tx('current')}</span>` : `<button class="btn sm" data-act="move" data-arg="${h.id}" ${s.cash < optCost(s, o.cost) ? 'disabled' : ''}>${i > idx ? (es() ? 'Mudarme' : 'Move') : (es() ? 'Volver' : 'Go back')}</button>`}</li>`;
+        const cost = price ? `${es() ? 'Precio' : 'Price'} ${m(price, 0)}${sale && i > idx ? ` · ${es() ? 'pagas' : 'you pay'} ${m(pay, 0)}` : ''}` : (es() ? 'Gratis' : 'Free');
+        const short = pay > s.cash ? `<span class="muted small">${es() ? 'Te faltan' : 'You need'} ${m(pay - s.cash, 0)}</span>` : '';
+        return `<li class="${h.id === cur ? 'cur' : ''}"><div><b>${esc(o.name[L()])}</b><span class="muted small">${cost} · ${h.w}×${h.h}${places ? ` · ${esc(places)}` : ''}</span><span class="muted small">${esc(o.note[L()])}</span>${h.id === cur ? '' : short}</div>
+          ${h.id === cur ? `<span class="pill">${tx('current')}</span>` : `<button class="btn sm" data-act="move" data-arg="${h.id}" ${s.cash < pay ? 'disabled' : ''}>${i > idx ? (es() ? 'Comprar' : 'Buy') : (es() ? 'Volver' : 'Go back')}</button>`}</li>`;
       }).join('')}</ul></div>`;
   }
 
@@ -1254,6 +1426,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       </div></div>`;
     }
     if (ui.game) return out + gameView(ui.game, L(), shiftPay(s));
+    const prog = progressOverlay();
+    if (prog) return out + prog;
     if (ui.phone && !ui.modal) out += phoneView();
     const cr = crisisText(s);
     if (cr && !ui.modal && !creating()) {
@@ -1333,7 +1507,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar, Esc para el menú.' : 'Controls: click or tap to walk, WASD or arrows, E to use, Esc for the menu.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v1.5 · LM3Games</p>`;
+        <p class="muted small">${tx('disclaimer')} · v1.6 · LM3Games</p>`;
     }
     return `<div class="overlay"><div class="modal opts-modal" role="dialog" aria-modal="true">
         <h2>${tx('settings')}</h2>
@@ -1416,7 +1590,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         sec('🚶', 'Moverte', 'Toca o haz clic en el piso o en un mueble para ir. En PC también: WASD o flechas, E para usar, Esc para el menú.'),
         sec('🍔', 'Necesidades', 'Come en la cocina, duerme de noche, ve tele para el ánimo. Si tu salud llega a 0 terminas en el hospital.'),
         sec('💼', 'Trabajo', 'Sal por la puerta de lunes a viernes para tu turno. Con el minijuego ganas más. Estudia en el escritorio para mejores trabajos.'),
-        sec('📈', 'Dinero', 'En la PC: banco (seguro, poco interés) y bolsa (más riesgo). Los gastos y el alquiler se pagan cada viernes.'),
+        sec('📈', 'Dinero', 'En la PC: banco (seguro, poco interés) y bolsa (más riesgo). Los gastos se pagan cada viernes. Las casas se compran con un solo pago.'),
         sec('🏠', 'Casa y ropa', 'Mejora muebles, múdate y compra ropa en la PC. Cada cosa te da un beneficio.'),
         sec('⚠️', 'Cuidado', 'Si tu deuda pasa de $1.000 pierdes la partida. Tus logros se quedan.'),
       ] : [
@@ -1424,7 +1598,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         sec('🚶', 'Moving', 'Tap or click the floor or furniture to go there. On PC: WASD or arrows, E to use, Esc for the menu.'),
         sec('🍔', 'Needs', 'Eat in the kitchen, sleep at night, watch TV for mood. If health hits 0 you end up in hospital.'),
         sec('💼', 'Work', 'Go out the door Monday to Friday for your shift. The minigame pays more. Study at the desk for better jobs.'),
-        sec('📈', 'Money', 'On the PC: bank (safe, low interest) and stocks (more risk). Expenses and rent are paid every Friday.'),
+        sec('📈', 'Money', 'On the PC: bank (safe, low interest) and stocks (more risk). Expenses are paid every Friday. Homes are bought with one payment.'),
         sec('🏠', 'Home and clothes', 'Upgrade furniture, move and buy clothes on the PC. Each one gives a bonus.'),
         sec('⚠️', 'Careful', 'If your debt goes over $1,000 you lose. Achievements stay.'),
       ]).join('');

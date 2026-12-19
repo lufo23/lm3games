@@ -36,10 +36,13 @@ export interface Meta {
   bestWorth: number;
   bestDays: number;
   runs: number;
+  /** Racha de días seguidos jugando (fecha local AAAA-MM-DD del último día). */
+  streak: number;
+  lastDay: string;
 }
 
 export function emptyMeta(): Meta {
-  return { achievements: [], bestWorth: 0, bestDays: 0, runs: 1 };
+  return { achievements: [], bestWorth: 0, bestDays: 0, runs: 1, streak: 0, lastDay: '' };
 }
 
 /** Revisa logros nuevos y récords. Devuelve los logros recién conseguidos. */

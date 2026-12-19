@@ -180,6 +180,8 @@ export interface ExpenseOpt {
   study?: number;
   /** Contactos que gana por semana. */
   contacts?: number;
+  /** Precio de compra (vivienda: se paga una vez, sin alquiler). */
+  price?: number;
   /** Objeto que hay que comprar una vez. */
   item?: { id: string; price: number };
   note: T;
@@ -190,9 +192,9 @@ export const EXPENSES: Record<ExpenseCat, { name: T; options: ExpenseOpt[] }> = 
     name: { es: 'Vivienda', en: 'Housing' },
     options: [
       { id: 'parents', cost: 0, well: 0, name: { es: 'Casa de tus padres', en: "Parents' house" }, note: { es: 'Gratis, pero chiquito.', en: 'Free, but tiny.' } },
-      { id: 'room', cost: 60, well: 5, study: 0.1, name: { es: 'Cuarto alquilado', en: 'Rented room' }, note: { es: 'Más espacio y baño con ducha. +5 bienestar, estudias 10% más rápido.', en: 'More room and a shower. +5 wellbeing, study 10% faster.' } },
-      { id: 'apartment', cost: 180, well: 12, study: 0.25, name: { es: 'Departamento', en: 'Apartment' }, note: { es: 'Ducha y balcón. +12 bienestar, estudias 25% más rápido.', en: 'Shower and balcony. +12 wellbeing, study 25% faster.' } },
-      { id: 'house', cost: 500, well: 20, study: 0.35, contacts: 1, name: { es: 'Casa', en: 'House' }, note: { es: 'Ducha, balcón, gimnasio y oficina. +20 bienestar, estudio +35%, +1 contacto por semana.', en: 'Shower, balcony, gym and office. +20 wellbeing, study +35%, +1 contact per week.' } },
+      { id: 'room', cost: 0, price: 800, well: 5, study: 0.1, name: { es: 'Cuarto propio', en: 'Your own room' }, note: { es: 'Más espacio y baño con ducha. +5 bienestar, estudias 10% más rápido.', en: 'More room and a shower. +5 wellbeing, study 10% faster.' } },
+      { id: 'apartment', cost: 0, price: 6000, well: 12, study: 0.25, name: { es: 'Departamento', en: 'Apartment' }, note: { es: 'Ducha y balcón. +12 bienestar, estudias 25% más rápido.', en: 'Shower and balcony. +12 wellbeing, study 25% faster.' } },
+      { id: 'house', cost: 0, price: 60000, well: 20, study: 0.35, contacts: 1, name: { es: 'Casa', en: 'House' }, note: { es: 'Ducha, balcón, gimnasio y oficina. +20 bienestar, estudio +35%, +1 contacto por semana.', en: 'Shower, balcony, gym and office. +20 wellbeing, study +35%, +1 contact per week.' } },
     ],
   },
   transport: {

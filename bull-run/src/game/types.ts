@@ -165,7 +165,7 @@ export interface GameState {
   shifts: number;
   /** Paso del tutorial (-1 = terminado o saltado). */
   tutorial: number;
-  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number; profit: number; dividends: number };
+  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number; profit: number; dividends: number; casesOpened: number };
   unlocked: AssetGroup[];
   /** Sueldo ganado en la semana que se cobra el viernes. */
   pendingPay: number;
@@ -232,5 +232,12 @@ export interface GameState {
   won: boolean;
   wonSeen: boolean;
   bestStage: number;
+  /** Nivel del personaje y experiencia acumulada hacia el siguiente. */
+  level: number;
+  xp: number;
+  /** Maletines de premio sin abrir. */
+  cases: { normal: number; gold: number };
+  /** Subidas de nivel que la interfaz todavía no celebró. */
+  levelUps: { level: number; cash: number; gold: boolean; case: boolean }[];
   settings: { lang: Lang; edu: boolean; speed: Speed; music: boolean; sfx: boolean; musicVol: number; sfxVol: number; startSpeed: Speed; bigText: boolean; joystick: 'auto' | 'on' | 'off' };
 }

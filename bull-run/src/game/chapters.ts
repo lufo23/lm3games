@@ -52,7 +52,7 @@ export const CHAPTERS: Chapter[] = [
     goals: [
       { text: { es: 'Cómprate una bici', en: 'Buy a bike' }, progress: (s) => [s.owned.includes('bike') ? 1 : 0, 1] },
       { text: { es: 'Ten $150 en el banco', en: 'Have $150 in the bank' }, progress: (s) => [Math.floor(s.savings), 150] },
-      { text: { es: 'Múdate a un cuarto alquilado', en: 'Move to a rented room' }, progress: (s) => [Math.min(1, home(s)), 1] },
+      { text: { es: 'Compra tu propio cuarto', en: 'Buy your own room' }, progress: (s) => [Math.min(1, home(s)), 1] },
     ],
     rewardCash: 80,
     rewardText: { es: '$80 y +3 contactos', en: '$80 and +3 contacts' },
@@ -88,7 +88,7 @@ export const CHAPTERS: Chapter[] = [
     goals: [
       { text: { es: 'Patrimonio de $5.000', en: '$5,000 net worth' }, progress: (_s, w) => [Math.floor(w), 5000] },
       { text: { es: 'Mejora todos tus muebles', en: 'Upgrade all your furniture' }, progress: (s) => [Object.values(s.furniture).filter((l) => l >= 1).length, 4] },
-      { text: { es: 'Múdate a un departamento', en: 'Move to an apartment' }, progress: (s) => [Math.min(2, home(s)), 2] },
+      { text: { es: 'Compra un departamento', en: 'Buy an apartment' }, progress: (s) => [Math.min(2, home(s)), 2] },
     ],
     rewardCash: 500,
     rewardText: { es: '$500 y se abren oro y materias primas', en: '$500 and gold & commodities unlock' },
@@ -111,7 +111,7 @@ export const CHAPTERS: Chapter[] = [
     story: { es: 'Tu esfuerzo se nota. Vive como siempre soñaste.', en: 'Your effort shows. Live like you always dreamed.' },
     goals: [
       { text: { es: 'Patrimonio de $100.000', en: '$100,000 net worth' }, progress: (_s, w) => [Math.floor(w), 100000] },
-      { text: { es: 'Múdate a la casa grande', en: 'Move to the big house' }, progress: (s) => [home(s), 3] },
+      { text: { es: 'Compra la casa grande', en: 'Buy the big house' }, progress: (s) => [home(s), 3] },
       { text: { es: 'Consigue trabajo de asistente o algo mejor', en: 'Get an assistant job or better' }, progress: (s) => [pay(s) >= 450 ? 1 : 0, 1] },
     ],
     rewardCash: 5000,

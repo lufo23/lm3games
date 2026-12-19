@@ -1,7 +1,8 @@
 // La casa en vista isométrica: dibuja el cuarto, los muebles y al personaje,
 // y maneja el movimiento (clic/toque, WASD y joystick).
 
-import { clockMinutes, homeOf } from '../game/engine';
+import { clockMinutes, homeOf, netWorth } from '../game/engine';
+import { viewTier } from '../game/progress';
 import type { ActivityKind, GameState } from '../game/types';
 import { drawAvatar, drawSleepingHead, type AvatarAction } from './avatar';
 
@@ -454,7 +455,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   }
 
   /** Una ventana con marco, cielo, cortinas y repisa. w y h en px de pared. */
-  function windowArt(w: number, h: number, night: number, opts: { curtains?: string; city?: boolean; door?: boolean } = {}) {
+  function windowArt(w: number, h: number, night: number, opts: { curtains?: string; city?: boolean; door?: boolean; tier?: number } = {}) {
     const [s1, s2] = skyColors(night);
     rect(-4, -4, w + 8, h + 8, '#f8fafc', 'rgba(40,25,20,0.35)', 3);
     const grd = g.createLinearGradient(0, 0, 0, h);
@@ -492,18 +493,73 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
         g.fill();
       }
     }
-    if (opts.city) {
-      // Edificios a lo lejos
-      const base = h;
+    // Vista según tu patrimonio: muro → barrio → ciudad → rascacielos → mar con yate.
+    const tier = opts.tier ?? 2;
+    const lit = night > 0.3;
+    if (tier === 0) {
+      rect(0, h * 0.12, w, h, '#9c4a2f');
+      g.fillStyle = 'rgba(0,0,0,0.18)';
+      for (let yy = h * 0.12; yy < h; yy += 6) {
+        g.fillRect(0, yy, w, 1);
+        const off = Math.round(yy / 6) % 2 ? 0 : 7;
+        for (let xx = off; xx < w; xx += 14) g.fillRect(xx, yy, 1, 6);
+      }
+      if (lit) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, w, h); }
+    } else if (tier === 1) {
+      const hs: [number, number, string][] = [[-2, 16, '#e9c46a'], [14, 20, '#f4a261'], [30, 14, '#90be6d'], [44, 22, '#e5989b'], [60, 17, '#a8dadc'], [74, 19, '#f6bd60']];
+      for (const [hx, hh, col] of hs) {
+        if (hx > w) continue;
+        const by = h - hh;
+        rect(hx, by, 15, hh, lit ? '#3b3f5c' : col);
+        g.fillStyle = lit ? '#2a2d45' : '#9b2c2c';
+        g.beginPath(); g.moveTo(hx - 1, by); g.lineTo(hx + 7.5, by - 7); g.lineTo(hx + 16, by); g.closePath(); g.fill();
+        g.fillStyle = lit ? '#fde68a' : '#dbeafe';
+        g.fillRect(hx + 4, by + 4, 3, 3);
+      }
+    } else if (tier === 2) {
       const bs = [[0, 30], [12, 46], [26, 22], [36, 55], [50, 34], [62, 48], [74, 28]];
       for (const [bx, bh] of bs) {
         if (bx > w) continue;
-        rect(bx, base - bh, 11, bh, night > 0.5 ? '#1e2440' : '#7b8db5');
-        if (night > 0.3) {
+        rect(bx, h - bh, 11, bh, lit ? '#1e2440' : '#7b8db5');
+        if (lit) {
           g.fillStyle = '#fde68a';
-          for (let wy = base - bh + 5; wy < base - 4; wy += 7) for (let wx = bx + 2; wx < bx + 9; wx += 4) if ((wx * 7 + wy * 3) % 5 < 2) g.fillRect(wx, wy, 1.6, 2.4);
+          for (let wy = h - bh + 5; wy < h - 4; wy += 7) for (let wx = bx + 2; wx < bx + 9; wx += 4) if ((wx * 7 + wy * 3) % 5 < 2) g.fillRect(wx, wy, 1.6, 2.4);
         }
       }
+    } else if (tier === 3) {
+      const bs = [[-2, 70, 12], [9, 92, 10], [18, 60, 9], [26, 104, 13], [38, 80, 10], [47, 112, 12], [58, 74, 9], [66, 96, 12], [77, 66, 10]];
+      for (const [bx, bhp, bw] of bs) {
+        if (bx > w) continue;
+        const bh = Math.min(h * 0.95, (bhp / 112) * h * 0.92);
+        const grd = g.createLinearGradient(bx, 0, bx + bw, 0);
+        grd.addColorStop(0, lit ? '#1b2346' : '#8fb3d9');
+        grd.addColorStop(1, lit ? '#141a36' : '#6b8fb8');
+        rect(bx, h - bh, bw, bh, grd as unknown as string);
+        g.fillStyle = lit ? '#fde68a' : 'rgba(255,255,255,0.55)';
+        for (let wy = h - bh + 4; wy < h - 3; wy += 5) for (let wx = bx + 2; wx < bx + bw - 2; wx += 3) if (!lit || (wx * 5 + wy * 7) % 4 < 2) g.fillRect(wx, wy, 1.3, 2);
+        if (bhp > 100) { g.fillStyle = lit ? '#ef4444' : '#94a3b8'; g.fillRect(bx + bw / 2 - 0.5, h - bh - 6, 1, 6); }
+      }
+    } else {
+      const sea = h * 0.58;
+      const sg = g.createLinearGradient(0, sea, 0, h);
+      sg.addColorStop(0, lit ? '#1e3a8a' : '#38bdf8');
+      sg.addColorStop(1, lit ? '#0f172a' : '#0369a1');
+      rect(0, sea, w, h - sea, sg as unknown as string);
+      g.fillStyle = lit ? 'rgba(253,230,138,0.5)' : 'rgba(255,255,255,0.6)';
+      for (let i = 0; i < 6; i++) g.fillRect(((i * 17 + time * 4) % (w + 10)) - 5, sea + 5 + (i % 3) * 6, 6, 1);
+      // Yate
+      const yx = w * 0.3 + Math.sin(time * 0.4) * 3, yy = sea + 4 + Math.sin(time * 1.3) * 0.8;
+      g.fillStyle = '#f8fafc';
+      g.beginPath(); g.moveTo(yx, yy); g.lineTo(yx + 22, yy); g.lineTo(yx + 18, yy + 5); g.lineTo(yx + 3, yy + 5); g.closePath(); g.fill();
+      rect(yx + 6, yy - 5, 10, 5, '#e2e8f0');
+      g.fillStyle = '#38bdf8'; g.fillRect(yx + 8, yy - 4, 6, 2);
+      // Isla con palmera
+      g.fillStyle = lit ? '#14532d' : '#65a30d';
+      g.beginPath(); g.ellipse(w * 0.82, sea + 1, 12, 4, 0, Math.PI, 0); g.fill();
+      g.strokeStyle = '#78350f'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(w * 0.82, sea - 2); g.quadraticCurveTo(w * 0.84, sea - 10, w * 0.83, sea - 16); g.stroke();
+      g.fillStyle = lit ? '#166534' : '#22c55e';
+      for (const a of [-0.9, -0.3, 0.3, 0.9]) { g.beginPath(); g.ellipse(w * 0.83 + Math.sin(a) * 5, sea - 16 + Math.abs(a) * 2, 6, 2, a, 0, Math.PI * 2); g.fill(); }
     }
     g.restore();
     // Marco en cruz
@@ -579,10 +635,10 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     }
     // Ventanal / puerta del balcón
     if (home.places.includes('balcony')) {
-      onWallL(H - 0.4, 122, () => windowArt(SEG * 2.1, 112, night, { city: true, door: true }));
+      onWallL(H - 0.4, 122, () => windowArt(SEG * 2.1, 112, night, { city: true, door: true, tier: viewTier(netWorth(s)) }));
     }
     // Ventana con cortinas en la pared derecha
-    onWallR(1, 120, () => windowArt(SEG * 1.6, 64, night, { curtains: '#e76f51' }));
+    onWallR(1, 120, () => windowArt(SEG * 1.6, 64, night, { curtains: '#e76f51', tier: viewTier(netWorth(s)) }));
     // Repisa de la ventana
     cbox(0.92, 0, 1.76, 0.14, 3, '#f8fafc', 52);
 
@@ -644,6 +700,22 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
       g.arc(w - 8, 8, 4, 0, Math.PI * 2);
       g.fill();
     });
+    // Diplomas de los cursos que terminaste
+    if (s.courses.length) {
+      onWallL(3.7, 124, () => {
+        s.courses.slice(0, 4).forEach((_, i) => {
+          const x = i * 20;
+          rect(x - 1.5, -1.5, 18, 22, '#b8860b', 'rgba(40,25,20,0.4)', 1);
+          rect(x, 0, 15, 19, '#fffbeb');
+          g.fillStyle = '#94a3b8';
+          g.fillRect(x + 3, 4, 9, 1);
+          g.fillRect(x + 3, 7, 9, 1);
+          g.fillRect(x + 3, 10, 6, 1);
+          g.fillStyle = '#dc2626';
+          g.beginPath(); g.arc(x + 10.5, 14.5, 2.4, 0, Math.PI * 2); g.fill();
+        });
+      });
+    }
     // Reloj de pared con la hora del juego
     onWallR(3.85, 136, () => {
       const m = clockMinutes(s);

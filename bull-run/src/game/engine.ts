@@ -1,6 +1,7 @@
 // Motor del juego: avanza el tiempo, mueve los precios, paga sueldos,
 // cobra gastos y genera noticias. No sabe nada de la pantalla.
 
+import { addXp, levelPayBonus } from './progress';
 import {
   FURNITURE_SLOTS, JOBS, HOME_BY_ID, COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, COFFEE_PER_DAY, COFFEE_PRICE, FIRST_WEEKDAY, GROUPS, MEAL_PRICE, SLEEP_FROM, SLEEP_UNTIL, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
   RUMORS_DOWN, RUMORS_UP, SECTORS, SECTOR_NEWS, STAGES, STOCKS, STOCK_BY_ID,
@@ -74,7 +75,7 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     activity: null,
     shifts: 0,
     tutorial: 0,
-    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false, missions: 0, outings: 0, gigs: 0, paydays: 0, bestMult: 0, hospital: 0, maxWorth: 0, profit: 0, dividends: 0 },
+    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false, missions: 0, outings: 0, gigs: 0, paydays: 0, bestMult: 0, hospital: 0, maxWorth: 0, profit: 0, dividends: 0, casesOpened: 0 },
     chapter: 0,
     region: 'na',
     priceIndex: 1,
@@ -117,6 +118,10 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     learned: [],
     inbox: [],
     bestStage: 0,
+    level: 1,
+    xp: 0,
+    cases: { normal: 0, gold: 0 },
+    levelUps: [],
     settings: { lang, edu: true, speed: 1, music: true, sfx: true, musicVol: 70, sfxVol: 80, startSpeed: 1, bigText: false, joystick: 'auto' },
   };
   for (const d of STOCKS) {
@@ -149,7 +154,7 @@ export function portfolioValue(s: GameState): number {
 }
 
 export function netWorth(s: GameState): number {
-  return s.cash + s.savings + portfolioValue(s) - s.debt;
+  return s.cash + s.savings + portfolioValue(s) + homeValue(s) - s.debt;
 }
 
 export function stageIndex(worth: number): number {
@@ -206,7 +211,7 @@ export function jobPay(s: GameState, id: string): number {
 }
 
 export function shiftPay(s: GameState): number {
-  return Math.round((currentPay(s) / 5) * (1 + outfitEffect(s.avatar.outfit).pay));
+  return Math.round((currentPay(s) / 5) * (1 + outfitEffect(s.avatar.outfit).pay + levelPayBonus(s.level ?? 1)));
 }
 
 /** Minutos del reloj (0 a 1439). */
@@ -249,6 +254,8 @@ export function checkChapter(s: GameState) {
   if (!ch.goals.every((g) => goalDone(g, s, w))) return;
   s.cash += ch.rewardCash;
   ch.reward?.(s);
+  s.cases.gold++;
+  addXp(s, 150);
   const n = s.chapter + 1;
   s.chapter = n;
   if (n >= CHAPTERS.length) {
@@ -690,6 +697,7 @@ export function sell(s: GameState, id: string, qty: number): Result {
   s.cash += st.price * qty - FEE;
   const costPart = (h.cost / h.shares) * qty;
   s.stats.profit += st.price * qty - FEE - costPart;
+  addXp(s, Math.max(2, Math.min(60, (st.price * qty - FEE - costPart) / 4)));
   h.cost -= costPart;
   h.shares -= qty;
   if (h.shares === 0) delete s.holdings[id];
@@ -863,22 +871,36 @@ export function homeHas(s: GameState, place: string): boolean {
   return (homeOf(s).places as string[]).includes(place);
 }
 
-/** Mudarse: se paga la primera semana de alquiler por adelantado. */
+/** Precio de compra de una vivienda donde vives (continente e inflación). */
+export function homePrice(s: GameState, id: string): number {
+  const opt = EXPENSES.housing.options.find((o) => o.id === id);
+  return opt?.price ? optCost(s, opt.price) : 0;
+}
+
+/** Lo que te darían si vendes tu vivienda actual (70% del precio). */
+export function homeValue(s: GameState): number {
+  return Math.round(homePrice(s, s.expenses.housing) * 0.7);
+}
+
+/** Mudarse: compras la nueva vivienda (pago único) y vendes la anterior al 70%. */
 export function moveHome(s: GameState, id: string): Result {
   const opt = EXPENSES.housing.options.find((o) => o.id === id);
   if (!opt || !HOME_BY_ID[id]) return { ok: false, reason: { es: 'Opción inválida.', en: 'Invalid option.' } };
   if (s.expenses.housing === id) return ok;
   if (s.activity && s.activity.kind !== 'pc') return { ok: false, reason: { es: 'Ya estás haciendo algo.', en: 'You are busy.' } };
-  const rent = optCost(s, opt.cost);
-  if (s.cash < rent) return { ok: false, reason: { es: `Para mudarte necesitas $${rent} (la primera semana de alquiler).`, en: `To move you need $${rent} (first week of rent).` } };
-  s.cash -= rent;
-  s.week.expenses += rent;
+  const price = homePrice(s, id);
+  const sale = homeValue(s);
+  const pay = price - sale;
+  if (s.cash < pay) return { ok: false, reason: { es: `Te faltan $${Math.ceil(pay - s.cash)} para comprar ${opt.name.es}.`, en: `You need $${Math.ceil(pay - s.cash)} more to buy ${opt.name.en}.` } };
+  const up = price > homePrice(s, s.expenses.housing);
+  s.cash -= pay;
   s.expenses.housing = id;
+  if (up) addXp(s, 80);
   s.activity = null;
   addNews(s, 'life', 'good', { es: `¡Te mudaste! Nuevo hogar: ${opt.name.es}`, en: `You moved! New home: ${opt.name.en}` });
-  notify(s, { kind: 'good', title: { es: '¡Casa nueva!', en: 'New home!' }, text: {
-    es: `Ahora vives en: ${opt.name.es}. Te trajiste tus muebles. El alquiler ($${rent} por semana) se paga cada viernes con los gastos.`,
-    en: `You now live in: ${opt.name.en}. You brought your furniture. Rent ($${rent} a week) is paid every Friday with your costs.`,
+  notify(s, { kind: 'good', title: { es: up ? '¡Casa nueva!' : 'Te mudaste', en: up ? 'New home!' : 'You moved' }, text: {
+    es: `Ahora vives en: ${opt.name.es}. ${price ? `Pagaste $${price}` : 'No pagas nada'}${sale ? ` y vendiste tu casa anterior por $${sale}` : ''}. Es tuya: no pagas alquiler y cuenta en tu patrimonio. Te trajiste tus muebles.`,
+    en: `You now live in: ${opt.name.en}. ${price ? `You paid $${price}` : 'It costs nothing'}${sale ? ` and sold your old home for $${sale}` : ''}. It's yours: no rent, and it counts in your net worth. You brought your furniture.`,
   } });
   return ok;
 }
@@ -951,6 +973,7 @@ function lifeTick(s: GameState) {
       if (s.studying) {
         s.studying.progress += (studySpeed(s) * MINUTES_PER_TICK) / 60;
         s.today.study += MINUTES_PER_TICK / 60;
+        addXp(s, 1);
         if (s.studying.progress >= courseHours(s.studying.id)) finishCourse(s);
       }
       break;
@@ -998,6 +1021,7 @@ function finishShift(s: GameState) {
   s.shifts++;
   s.today.bestMult = Math.max(s.today.bestMult, s.workMult);
   s.stats.bestMult = Math.max(s.stats.bestMult, s.workMult);
+  addXp(s, 15 * s.workMult);
   s.workMult = 1;
   if (weekday(s) === 4 && s.lastPayWeek !== weekNo(Math.floor(s.day))) { s.activity = null; endOfWeek(s); }
   addNews(s, 'life', 'good', { es: `Terminaste tu turno: cobraste +$${pay}`, en: `Shift done: you got +$${pay}` });
@@ -1179,6 +1203,8 @@ function checkMission(s: GameState, night: boolean) {
   m.done = true;
   s.stats.missions++;
   s.cash += def.reward;
+  s.cases.normal++;
+  addXp(s, 30);
   if (def.contacts) s.contacts += def.contacts;
   addNews(s, 'life', 'good', {
     es: `Misión cumplida: ${def.text.es} (+$${def.reward}${def.contacts ? `, +${def.contacts} contacto` : ''})`,
@@ -1225,6 +1251,7 @@ function finishOuting(s: GameState) {
   if (o.contacts || social) s.contacts += (o.contacts ?? 0) + social;
   if (o.wellbeing) s.wellbeing = clamp(s.wellbeing + o.wellbeing, 0, 100);
   if (o.pay) { s.cash += o.pay; s.week.salary += o.pay; }
+  addXp(s, o.gig ? 10 : 15);
   if (o.gig) { s.today.gigs++; s.stats.gigs++; } else { s.today.outings++; s.stats.outings++; }
   if (o.id === 'park') s.today.park++;
   const bits: string[] = [];
@@ -1297,6 +1324,7 @@ function finishCourse(s: GameState) {
   s.courses.push(c.id);
   s.studying = null;
   addNews(s, 'life', 'good', { es: `Terminaste el curso: ${c.name.es}`, en: `You finished: ${c.name.en}` });
+  addXp(s, 60);
   notify(s, { kind: 'good', text: { es: `¡Terminaste ${c.name.es}! ${c.desc.es}`, en: `You finished ${c.name.en}! ${c.desc.en}` } });
   if (c.id === 'finance') learn(s, 'stock');
 }
@@ -1307,6 +1335,7 @@ export function buyFurniture(s: GameState, slot: FurnitureSlot): Result {
   if (s.cash < next.price) return { ok: false, reason: NO_CASH };
   s.cash -= next.price;
   s.furniture[slot]++;
+  addXp(s, 20);
   return ok;
 }
 
@@ -1317,6 +1346,7 @@ export function buyCloth(s: GameState, id: string): Result {
   if (s.cash < c.price) return { ok: false, reason: NO_CASH };
   s.cash -= c.price;
   s.wardrobe.push(id);
+  addXp(s, 6);
   return wearCloth(s, id);
 }
 
@@ -1333,6 +1363,7 @@ export function buyDeco(s: GameState, id: string): Result {
   if (s.cash < d.price) return { ok: false, reason: NO_CASH };
   s.cash -= d.price;
   s.deco.push(id);
+  addXp(s, 12);
   return ok;
 }
 
@@ -1352,6 +1383,7 @@ export function migrate(saved: GameState): GameState {
   if (!s.payIndex) s.payIndex = 1;
   if (!Array.isArray(s.wardrobe)) s.wardrobe = [...STARTER_WARDROBE];
   s.stats = { ...fresh.stats, ...(saved.stats ?? {}) };
+  s.cases = { ...fresh.cases, ...(saved.cases ?? {}) };
   s.expenses = { ...fresh.expenses, ...(saved.expenses ?? {}) };
   if (!Array.isArray(s.unlocked)) s.unlocked = [];
   if (!Array.isArray(s.deco)) s.deco = [];
