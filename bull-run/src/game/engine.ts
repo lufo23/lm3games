@@ -102,7 +102,7 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     learned: [],
     inbox: [],
     bestStage: 0,
-    settings: { lang, edu: true, speed: 1 },
+    settings: { lang, edu: true, speed: 1, music: true, sfx: true },
   };
   for (const d of STOCKS) {
     const p = d.basePrice * between(s, 0.85, 1.15);
@@ -796,9 +796,9 @@ function lifeTick(s: GameState) {
   const a = s.activity?.kind;
   const decoFun = 1 + s.deco.length * DECO_FUN_BONUS;
   // Lo que baja solo con el tiempo.
-  n.hunger -= 0.33;
-  n.energy -= a === 'sleep' || a === 'nap' ? 0 : 0.28;
-  n.fun -= 0.22;
+  n.hunger -= 0.22;
+  n.energy -= a === 'sleep' || a === 'nap' ? 0 : 0.2;
+  n.fun -= 0.15;
   switch (a) {
     case 'sleep':
     case 'nap':
@@ -807,12 +807,12 @@ function lifeTick(s: GameState) {
       break;
     case 'eat': {
       const food = s.expenses.food === 'restaurants' ? 1.4 : s.expenses.food === 'healthy' ? 1.2 : 1;
-      n.hunger += 13 * power(s, 'kitchen') * food * (leftovers ? 0.25 : 1);
+      n.hunger += 18 * power(s, 'kitchen') * food * (leftovers ? 0.25 : 1);
       if (s.furniture.kitchen >= 2) n.fun += 1;
       break;
     }
     case 'tv':
-      n.fun += 4.2 * power(s, 'sofa') * decoFun;
+      n.fun += 5.5 * power(s, 'sofa') * decoFun;
       break;
     case 'hospital':
       n.hunger = Math.max(n.hunger, 55);

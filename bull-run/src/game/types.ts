@@ -189,5 +189,5 @@ export interface GameState {
   learned: string[];
   inbox: Notice[];
   bestStage: number;
-  settings: { lang: Lang; edu: boolean; speed: Speed };
+  settings: { lang: Lang; edu: boolean; speed: Speed; music: boolean; sfx: boolean };
 }

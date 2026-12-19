@@ -83,7 +83,7 @@ describe('motor de Bull Run', () => {
     expect(weekday(s)).toBe(4); // viernes
     expect(s.shifts).toBe(3); // miércoles, jueves y viernes
     expect(s.lastWeek!.salary).toBe(Math.round(24 * 0.8) * 3);
-    expect(s.stats.meals).toBeGreaterThanOrEqual(2);
+    expect(s.stats.meals).toBeGreaterThanOrEqual(1);
   });
 
   it('misión del día da premio', () => {
@@ -98,8 +98,8 @@ describe('motor de Bull Run', () => {
   it('el fin de semana se puede salir y hacer cachuelos', () => {
     const s = newGame(23);
     expect(goOut(s, 'gig_flyers').ok).toBe(false); // miércoles
-    while (weekday(s) !== 5 || clockMinutes(s) !== 9 * 60) { s.needs.hunger = 80; s.needs.health = 100; tick(s); }
-    s.event = null; s.crisis = null;
+    while (weekday(s) !== 5 || clockMinutes(s) !== 9 * 60) { s.needs.hunger = 80; s.needs.health = 100; s.needs.energy = 80; tick(s); }
+    s.event = null; s.crisis = null; s.activity = null;
     s.needs.energy = 100;
     const c0 = s.cash;
     expect(goOut(s, 'gig_flyers').ok).toBe(true);

@@ -14,6 +14,7 @@ import {
 import { EVENT_BY_ID } from '../game/events';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
 import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
+import { setAudio, sfx, unlock } from './audio';
 import { gameView, miniForDay, newMiniGame, miniClick, miniTick, type MiniGame } from './minigames';
 import { MISSION_BY_ID, OUTINGS, isWeekend } from '../game/weekend';
 import type { ActivityKind, ExpenseCat, FurnitureSlot, GameState, Notice, Speed } from '../game/types';
@@ -26,7 +27,7 @@ type Tab = 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'expenses' | 'sho
 const TABS: Tab[] = ['home', 'market', 'portfolio', 'bank', 'work', 'expenses', 'shop'];
 
 /** Segundos reales por tick (10 minutos del juego) en velocidad x1. */
-const REAL_SEC_PER_TICK = 0.8;
+const REAL_SEC_PER_TICK = 1.2;
 /** Ticks por segundo mientras se adelanta el reloj (dormir, trabajar, estudiar). */
 const FAST_TICKS_PER_SEC = 40;
 
@@ -70,6 +71,10 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   }
   const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null };
   const meta = loadMeta();
+  setAudio(s.settings.music, s.settings.sfx);
+  root.addEventListener('pointerdown', () => unlock(), { capture: true });
+  addEventListener('keydown', () => unlock(), { capture: true });
+  let prevShifts = s.shifts, prevMissions = s.stats.missions;
   const L = () => s.settings.lang;
   const tx = (k: Key) => t(L(), k);
   const m = (n: number, d?: number) => money(n, L(), d);
@@ -156,7 +161,14 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       }
       if (acc > 5) acc = 0;
     }
-    if (!ui.modal && s.inbox.length) ui.modal = s.inbox.shift()!;
+    if (!ui.modal && s.inbox.length) {
+      ui.modal = s.inbox.shift()!;
+      sfx(ui.modal.kind === 'bad' ? 'bad' : ui.modal.kind === 'good' ? 'coin' : 'good');
+    }
+    if (s.shifts > prevShifts) sfx('coin');
+    if (s.stats.missions > prevMissions) sfx('success');
+    prevShifts = s.shifts;
+    prevMissions = s.stats.missions;
     if (ui.game && miniTick(ui.game, now)) render();
     if (ui.toast && now > ui.toast.until) ui.toast = null;
     scene.render(dt);
@@ -166,6 +178,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       if (!creating()) {
         const fresh = updateMeta(meta, s, netWorth(s));
         if (fresh.length) {
+          sfx('achievement');
           ui.toast = { text: `🏆 ${es() ? 'Logro' : 'Achievement'}: ${fresh.map((a) => a.name[L()]).join(', ')}`, bad: false, until: now + 3500 };
           saveMeta(meta);
         }
@@ -182,7 +195,10 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
 
   // ---------- Acciones ----------
   function run(r: Result) {
-    if (!r.ok) ui.toast = { text: r.reason[L()], bad: true, until: performance.now() + 2600 };
+    if (!r.ok) {
+      ui.toast = { text: r.reason[L()], bad: true, until: performance.now() + 2600 };
+      sfx('error');
+    }
     render();
   }
 
@@ -197,6 +213,10 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     const act = el.dataset.act!;
     const arg = el.dataset.arg ?? '';
     const n = Number(el.dataset.n ?? 0);
+    if (act === 'do' && arg === 'eat') sfx('eat');
+    else if (act === 'do' && arg === 'coffee') sfx('sip');
+    else if (act === 'workNormal' || act === 'out' || (act === 'miniEnd' && arg === 'go')) sfx('door');
+    else if (act !== 'mini') sfx('click');
     switch (act) {
       case 'tab': ui.tab = arg as Tab; ui.stockId = null; break;
       case 'speed': s.settings.speed = Number(arg) as Speed; break;
@@ -223,7 +243,16 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         break;
       }
       case 'workNormal': ui.menu = null; return run(startWork(s, 1));
-      case 'mini': if (ui.game) miniClick(ui.game, arg, performance.now()); break;
+      case 'mini': {
+        if (!ui.game) break;
+        const c0 = ui.game.correct, w0 = ui.game.wrong;
+        miniClick(ui.game, arg, performance.now());
+        if (ui.game.correct > c0) sfx('good');
+        else if (ui.game.wrong > w0) sfx('bad');
+        else sfx('click');
+        if (ui.game.phase === 'done' && c0 !== ui.game.correct) sfx('success');
+        break;
+      }
       case 'miniEnd': {
         const g = ui.game;
         ui.game = null;
@@ -249,6 +278,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'closeSettings': ui.settings = false; break;
       case 'lang': s.settings.lang = arg === 'en' ? 'en' : 'es'; document.documentElement.lang = s.settings.lang; break;
       case 'edu': s.settings.edu = !s.settings.edu; break;
+      case 'music': s.settings.music = !s.settings.music; setAudio(s.settings.music, s.settings.sfx); break;
+      case 'sfx': s.settings.sfx = !s.settings.sfx; setAudio(s.settings.music, s.settings.sfx); break;
       case 'askNew': ui.confirmNew = true; break;
       case 'cancelNew': ui.confirmNew = false; break;
       case 'newGame': {
@@ -881,6 +912,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         <div class="kv"><span>${tx('language')}</span><span class="btns">
           <button class="btn sm ${L() === 'es' ? '' : 'ghost'}" data-act="lang" data-arg="es">Español</button>
           <button class="btn sm ${L() === 'en' ? '' : 'ghost'}" data-act="lang" data-arg="en">English</button></span></div>
+        <div class="kv"><span>${es() ? 'Música' : 'Music'}</span><button class="btn sm ${s.settings.music ? '' : 'ghost'}" data-act="music">${tx(s.settings.music ? 'on' : 'off')}</button></div>
+        <div class="kv"><span>${es() ? 'Sonidos' : 'Sounds'}</span><button class="btn sm ${s.settings.sfx ? '' : 'ghost'}" data-act="sfx">${tx(s.settings.sfx ? 'on' : 'off')}</button></div>
         <div class="kv"><span>${tx('eduMode')}</span><button class="btn sm ${s.settings.edu ? '' : 'ghost'}" data-act="edu">${tx(s.settings.edu ? 'on' : 'off')}</button></div>
         ${ui.confirmNew ? `<p class="neg">${tx('newGameConfirm')}</p><div class="btns">
             <button class="btn danger" data-act="newGame">${tx('yesDelete')}</button>
