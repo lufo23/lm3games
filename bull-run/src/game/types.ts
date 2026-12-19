@@ -161,7 +161,7 @@ export interface GameState {
   shifts: number;
   /** Paso del tutorial (-1 = terminado o saltado). */
   tutorial: number;
-  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number };
+  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number; profit: number; dividends: number };
   unlocked: AssetGroup[];
   /** Sueldo ganado en la semana que se cobra el viernes. */
   pendingPay: number;
@@ -216,6 +216,10 @@ export interface GameState {
   /** Conceptos del modo educativo ya explicados. */
   learned: string[];
   inbox: Notice[];
+  /** Capítulo actual de la historia (0..7; 8 = terminada). */
+  chapter: number;
+  won: boolean;
+  wonSeen: boolean;
   bestStage: number;
   settings: { lang: Lang; edu: boolean; speed: Speed; music: boolean; sfx: boolean };
 }

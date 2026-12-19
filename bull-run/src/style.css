@@ -288,3 +288,26 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin:
 .msgs li p { margin: 4px 0; }
 .msgs .ava { font-size: 24px; }
 .msgs .btns { align-items: center; }
+
+/* v1.1: capítulos y victoria */
+.chapter { display: block; width: 100%; text-align: left; margin-top: 6px; font: inherit; color: inherit; background: rgb(99 102 241 / 0.14); border: 1px solid rgb(129 140 248 / 0.45); border-radius: 8px; padding: 5px 8px; cursor: pointer; }
+.chapter .chrow { display: flex; gap: 8px; align-items: center; font-size: 12.5px; }
+.chapter .chrow b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chapter .chrow em { font-style: normal; font-weight: 700; color: #a5b4fc; white-space: nowrap; }
+.chapter .segs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin-top: 5px; }
+.chapter .segs i { height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.15); }
+.chapter .segs i.on { background: var(--gold); }
+.chapter .segs i.cur { background: #818cf8; }
+.chapter .story { margin: 6px 0 2px; font-size: 12px; opacity: 0.85; }
+.chapter .goals { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.chapter .goals li { display: flex; gap: 8px; align-items: flex-start; }
+.chapter .goals li > div { flex: 1; }
+.chapter .goals li.ok > span { color: var(--green); }
+.chapter .goals .gbar { height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.12); margin-top: 3px; overflow: hidden; }
+.chapter .goals .gbar i { display: block; height: 100%; background: #818cf8; }
+.chapter .goals li.ok .gbar i { background: var(--green); }
+.chapter .goals li.reward { color: var(--gold); }
+.chapter.won { background: rgb(245 185 66 / 0.14); border-color: rgb(245 185 66 / 0.45); cursor: default; }
+.winbox { text-align: center; }
+.winbox .kv { text-align: left; }
+.winbox .trophy { font-size: 56px; line-height: 1; margin: 6px 0; }

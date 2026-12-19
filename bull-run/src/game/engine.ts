@@ -6,6 +6,7 @@ import {
   RUMORS_DOWN, RUMORS_UP, SECTORS, SECTOR_NEWS, STAGES, STOCKS, STOCK_BY_ID,
 } from './data';
 import { EVENTS as LIFE_EVENTS, EVENT_BY_ID } from './events';
+import { CHAPTERS, goalDone } from './chapters';
 import { MISSIONS, MISSION_BY_ID, OUTINGS_PER_DAY, OUTING_BY_ID, freshToday, isWeekend } from './weekend';
 import type { PhoneFrom, PhoneOffer, ActivityKind, AssetGroup, ExpenseCat, StockDef, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
 
@@ -70,7 +71,10 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     activity: null,
     shifts: 0,
     tutorial: 0,
-    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false, missions: 0, outings: 0, gigs: 0, paydays: 0, bestMult: 0, hospital: 0, maxWorth: 0 },
+    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false, missions: 0, outings: 0, gigs: 0, paydays: 0, bestMult: 0, hospital: 0, maxWorth: 0, profit: 0, dividends: 0 },
+    chapter: 0,
+    won: false,
+    wonSeen: false,
     unlocked: [],
     pendingPay: 0,
     workMult: 1,
@@ -216,6 +220,33 @@ export function groupOpen(s: GameState, g: AssetGroup): boolean {
 }
 
 /** Revisa si se desbloqueó un grupo nuevo (queda desbloqueado para siempre). */
+/** Revisa si se cumplieron las 3 metas del capítulo actual y da el premio. */
+export function checkChapter(s: GameState) {
+  const ch = CHAPTERS[s.chapter];
+  if (!ch) return;
+  const w = netWorth(s);
+  if (!ch.goals.every((g) => goalDone(g, s, w))) return;
+  s.cash += ch.rewardCash;
+  ch.reward?.(s);
+  const n = s.chapter + 1;
+  s.chapter = n;
+  if (n >= CHAPTERS.length) {
+    s.won = true;
+    addNews(s, 'life', 'good', { es: '¡Eres millonario! Ganaste el juego.', en: "You're a millionaire! You won the game." });
+    return;
+  }
+  const next = CHAPTERS[n];
+  addNews(s, 'life', 'good', { es: `Capítulo ${n} completado: ${ch.title.es}`, en: `Chapter ${n} complete: ${ch.title.en}` });
+  notify(s, {
+    kind: 'good',
+    title: { es: `¡Capítulo ${n} completado!`, en: `Chapter ${n} complete!` },
+    text: {
+      es: `Premio: ${ch.rewardText.es}. Ahora, capítulo ${n + 1}: ${next.title.es}. ${next.story.es}`,
+      en: `Reward: ${ch.rewardText.en}. Next, chapter ${n + 1}: ${next.title.en}. ${next.story.en}`,
+    },
+  });
+}
+
 function checkUnlocks(s: GameState) {
   for (const g of GROUPS) {
     if (s.unlocked.includes(g.id) || !groupOpen(s, g.id)) continue;
@@ -283,6 +314,7 @@ export function tick(s: GameState) {
   if (weekday(s) === 4 && clockMinutes(s) === 20 * 60 && s.lastPayWeek !== weekNo(Math.floor(s.day)) && !(s.activity?.kind === 'work')) endOfWeek(s);
   if (s.tick % 6 === 0) {
     checkUnlocks(s);
+    checkChapter(s);
     s.stats.maxWorth = Math.max(s.stats.maxWorth, netWorth(s));
     if (s.debt > BANKRUPT_DEBT) goBankrupt(s);
   }
@@ -339,6 +371,7 @@ function endOfDay(s: GameState) {
   if (div > 0) {
     s.cash += div;
     s.week.dividends += div;
+    s.stats.dividends += div;
     learn(s, 'dividend');
   }
 
@@ -625,7 +658,9 @@ export function sell(s: GameState, id: string, qty: number): Result {
   if (!h || qty <= 0 || qty > h.shares) return { ok: false, reason: { es: 'No tienes esas acciones.', en: "You don't own those shares." } };
   const st = s.stocks[id];
   s.cash += st.price * qty - FEE;
-  h.cost -= (h.cost / h.shares) * qty;
+  const costPart = (h.cost / h.shares) * qty;
+  s.stats.profit += st.price * qty - FEE - costPart;
+  h.cost -= costPart;
   h.shares -= qty;
   if (h.shares === 0) delete s.holdings[id];
   settleCash(s);
@@ -1266,6 +1301,11 @@ export function migrate(saved: GameState): GameState {
   if (!Array.isArray(s.deco)) s.deco = [];
   if (!Array.isArray(s.inbox)) s.inbox = [];
   // Quien ya jugaba no necesita el tutorial desde cero.
+  // Partidas de antes de los capítulos: avanzar sin premios hasta donde ya llegaron.
+  if (saved.chapter === undefined) {
+    const w = netWorth(s);
+    while (s.chapter < CHAPTERS.length - 1 && CHAPTERS[s.chapter].goals.every((g) => goalDone(g, s, w))) s.chapter++;
+  }
   if (saved.tutorial === undefined) s.tutorial = saved.shifts > 0 ? -1 : 0;
   for (const d of STOCKS) if (!s.stocks[d.id]) s.stocks[d.id] = fresh.stocks[d.id];
   for (const id of Object.keys(s.holdings)) if (!STOCK_BY_ID[id]) delete s.holdings[id];

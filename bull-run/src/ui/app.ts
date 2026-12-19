@@ -12,6 +12,7 @@ import {
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { EVENT_BY_ID } from '../game/events';
+import { CHAPTERS, goalDone } from '../game/chapters';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
 import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
 import { setAudio, sfx, unlock } from './audio';
@@ -64,6 +65,7 @@ interface UI {
   nameDraft: string;
   game: MiniGame | null;
   phone: boolean;
+  goals: boolean;
 }
 
 export function startApp(root: HTMLElement, restored?: GameState): () => GameState {
@@ -74,12 +76,12 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false };
+  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, goals: false };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
   addEventListener('keydown', () => unlock(), { capture: true });
-  let prevShifts = s.shifts, prevMissions = s.stats.missions, prevMsgs = s.nextMsgId;
+  let prevShifts = s.shifts, prevChapter = s.chapter, prevMissions = s.stats.missions, prevMsgs = s.nextMsgId;
   const L = () => s.settings.lang;
   const tx = (k: Key) => t(L(), k);
   const m = (n: number, d?: number) => money(n, L(), d);
@@ -153,7 +155,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const paused = s.gameOver || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone;
+    const paused = s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone;
     const sp = s.settings.speed;
     if (!paused && sp > 0) {
       const a = s.activity;
@@ -175,6 +177,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (s.nextMsgId > prevMsgs) sfx('msg');
     prevMsgs = s.nextMsgId;
     prevShifts = s.shifts;
+    if (s.chapter > prevChapter) sfx('success');
+    prevChapter = s.chapter;
     prevMissions = s.stats.missions;
     if (ui.game && miniTick(ui.game, now)) render();
     if (ui.toast && now > ui.toast.until) ui.toast = null;
@@ -279,6 +283,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         return run(startActivity(s, arg as ActivityKind));
       }
       case 'interact': { const near = scene.nearby(); if (near) ui.menu = near; break; }
+      case 'goals': ui.goals = !ui.goals; break;
+      case 'wonOk': s.wonSeen = true; break;
       case 'closeMenu': ui.menu = null; break;
       case 'skipTut': s.tutorial = -1; break;
       case 'closePc': stopActivity(s); ui.stockId = null; break;
@@ -405,8 +411,30 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         ${needBar(es() ? 'Salud' : 'Health', s.needs.health, 'v')}
       </div>
       ${s.debt > 0 ? `<div class="debtline ${s.debt > 500 ? 'warn' : ''}">${es() ? 'Deuda' : 'Debt'}: ${m(s.debt, 0)} / ${m(1000, 0)}</div>` : ''}
+      ${chapterChip(nw)}
       ${missionChip()}
     </header>`;
+  }
+
+  function chapterChip(nw: number) {
+    if (s.tutorial >= 0) return '';
+    const total = CHAPTERS.length;
+    const segs = Array.from({ length: total }, (_, i) => `<i class="${i < s.chapter ? 'on' : i === s.chapter ? 'cur' : ''}"></i>`).join('');
+    if (s.chapter >= total) {
+      return `<div class="chapter won"><div class="chrow"><span>🏆</span><b>${es() ? '¡Millonario! Modo libre' : 'Millionaire! Free play'}</b></div><div class="segs">${segs}</div></div>`;
+    }
+    const ch = CHAPTERS[s.chapter];
+    const done = ch.goals.filter((g) => goalDone(g, s, nw)).length;
+    const list = ui.goals ? `<ul class="goals">${ch.goals.map((g) => {
+      const [a, b] = g.progress(s, nw);
+      const ok = a >= b;
+      const pct = Math.max(0, Math.min(100, (a / b) * 100));
+      const nums = b > 1 ? `<span class="muted">${b >= 1000 ? m(Math.max(0, a), 0) + ' / ' + m(b, 0) : `${Math.max(0, Math.min(a, b))}/${b}`}</span>` : '';
+      return `<li class="${ok ? 'ok' : ''}"><span>${ok ? '✓' : '○'}</span><div><div class="row between"><span>${esc(g.text[L()])}</span>${nums}</div><div class="gbar"><i style="width:${pct}%"></i></div></div></li>`;
+    }).join('')}<li class="reward">🎁 ${es() ? 'Premio' : 'Reward'}: ${esc(ch.rewardText[L()])}</li></ul>` : '';
+    return `<div class="chapter" role="button" tabindex="0" data-act="goals" aria-expanded="${ui.goals}">
+      <div class="chrow"><span>📖</span><b>${es() ? 'Cap.' : 'Ch.'} ${s.chapter + 1}/${total} · ${esc(ch.title[L()])}</b><em>${done}/3 ${ui.goals ? '▴' : '▾'}</em></div>
+      <div class="segs">${segs}</div>${ui.goals ? `<p class="story">${esc(ch.story[L()])}</p>` : ''}${list}</div>`;
   }
 
   function missionChip() {
@@ -929,6 +957,22 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         <button class="btn" data-act="restart">${es() ? 'Empezar de cero' : 'Start over'}</button>
       </div></div>`;
     }
+    if (s.won && !s.wonSeen) {
+      const days = Math.floor(s.day) + 1;
+      return out + `<div class="overlay"><div class="modal good winbox" role="dialog" aria-modal="true">
+        <div class="eyebrow">${es() ? 'Capítulo 8 completado' : 'Chapter 8 complete'}</div>
+        <div class="trophy">🏆</div>
+        <h2>${es() ? '¡Ganaste! Eres millonario' : 'You won! You are a millionaire'}</h2>
+        <p>${es() ? `${esc(s.avatar.name)} empezó sin nada y llegó al millón en ${days} días.` : `${esc(s.avatar.name)} started with nothing and reached a million in ${days} days.`}</p>
+        <div class="kv"><span>${es() ? 'Patrimonio' : 'Net worth'}</span><b>${m(netWorth(s), 0)}</b></div>
+        <div class="kv"><span>${es() ? 'Días jugados' : 'Days played'}</span><b>${days}</b></div>
+        <div class="kv"><span>${es() ? 'Turnos trabajados' : 'Shifts worked'}</span><b>${s.shifts}</b></div>
+        <div class="kv"><span>${es() ? 'Ganancia en bolsa' : 'Market profit'}</span><b>${m(s.stats.profit, 0)}</b></div>
+        <div class="kv"><span>${es() ? 'Logros' : 'Achievements'}</span><b>${meta.achievements.length}/${ACHIEVEMENTS.length}</b></div>
+        <p class="muted small">${es() ? 'Puedes seguir jugando libre: tu casa, tu dinero y tus logros se quedan.' : 'You can keep playing freely: your home, money and achievements stay.'}</p>
+        <button class="btn" data-act="wonOk">${es() ? 'Seguir jugando' : 'Keep playing'}</button>
+      </div></div>`;
+    }
     if (ui.game) return out + gameView(ui.game, L(), shiftPay(s));
     if (ui.phone && !ui.modal) out += phoneView();
     const cr = crisisText(s);
@@ -978,7 +1022,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar.' : 'Controls: click or tap to walk, WASD or arrows, E to use.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v0.6 · LM3Games</p>
+        <p class="muted small">${tx('disclaimer')} · v1.1 · LM3Games</p>
         <button class="btn" data-act="closeSettings">${tx('close')}</button>
       </div></div>`;
     }
