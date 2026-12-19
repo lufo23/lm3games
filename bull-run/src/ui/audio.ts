@@ -11,6 +11,7 @@ let sfxOn = true;
 let musicTimer: number | null = null;
 let nextBarTime = 0;
 let bar = 0;
+let mode: 'title' | 'game' = 'game';
 
 function ensure(): AudioContext | null {
   if (ctx) return ctx;
@@ -149,6 +150,79 @@ function scheduleBar(time: number) {
   bar++;
 }
 
+// ---------- Música del inicio: más épica (La menor, batería y arpegio) ----------
+
+const EB = 60 / 112;
+const EPIC = [
+  [220.0, 261.6, 329.6],
+  [174.6, 220.0, 261.6],
+  [261.6, 329.6, 392.0],
+  [196.0, 246.9, 293.7],
+];
+
+function kick(time: number, out: AudioNode) {
+  tone(150, time, 0.28, 'sine', 0.6, out, 45);
+}
+
+function scheduleEpic(time: number): number {
+  const c = ctx!;
+  const ch = EPIC[bar % EPIC.length];
+  const out = musicGain;
+  // Colchón de acordes brillante
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 1300;
+  lp.connect(out);
+  for (const f of ch) {
+    for (const det of [-6, 6]) {
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = det;
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(0.035, time + 0.3);
+      g.gain.linearRampToValueAtTime(0.0001, time + EB * 4);
+      o.connect(g);
+      g.connect(lp);
+      o.start(time);
+      o.stop(time + EB * 4 + 0.1);
+    }
+  }
+  // Bajo en corcheas
+  for (let i = 0; i < 8; i++) tone(ch[0] / 2, time + i * (EB / 2), EB * 0.4, 'triangle', i % 2 ? 0.2 : 0.3, out);
+  // Arpegio que sube
+  const arp = [ch[0], ch[1], ch[2], ch[1] * 2, ch[2], ch[1], ch[0] * 2, ch[2]];
+  if (bar >= 2) for (let i = 0; i < 8; i++) tone(arp[i] * 2, time + i * (EB / 2), EB * 0.35, 'square', 0.03, out);
+  // Batería
+  kick(time, out);
+  kick(time + EB * 2, out);
+  if (bar % 2) kick(time + EB * 2.5, out);
+  noise(time + EB, 0.18, 0.16, out, 1500);
+  noise(time + EB * 3, 0.18, 0.16, out, 1500);
+  for (let i = 0; i < 8; i++) noise(time + i * (EB / 2), 0.04, 0.035, out, 7000);
+  if (bar % 4 === 0) noise(time, 1.2, 0.08, out, 4000);
+  bar++;
+  return EB * 4;
+}
+
+/** Cambia entre la música del inicio y la del juego. */
+export function setMusicMode(m: 'title' | 'game') {
+  if (m === mode) return;
+  mode = m;
+  bar = 0;
+  if (ctx && musicTimer != null) {
+    // Fundido de lo que estaba sonando y la otra canción arranca en un canal nuevo.
+    const old = musicGain;
+    old.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+    setTimeout(() => old.disconnect(), 2000);
+    musicGain = ctx.createGain();
+    musicGain.gain.value = 0.16;
+    musicGain.connect(ctx.destination);
+    nextBarTime = ctx.currentTime + 0.3;
+  }
+}
+
 function startMusic() {
   const c = ensure();
   if (!c || musicTimer != null) return;
@@ -157,8 +231,11 @@ function startMusic() {
   musicTimer = window.setInterval(() => {
     if (!ctx || ctx.state !== 'running') return;
     while (nextBarTime < ctx.currentTime + 1) {
-      scheduleBar(nextBarTime);
-      nextBarTime += BEAT * 4;
+      if (mode === 'title') nextBarTime += scheduleEpic(nextBarTime);
+      else {
+        scheduleBar(nextBarTime);
+        nextBarTime += BEAT * 4;
+      }
     }
   }, 250);
 }

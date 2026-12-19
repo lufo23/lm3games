@@ -72,6 +72,8 @@ export interface SceneApi {
   /** Para mostrar el menú de acciones junto al personaje. */
   playerScreen(): { x: number; y: number };
   moving(): boolean;
+  /** Modo de muestra (pantalla de inicio): el personaje pasea solo. */
+  setDemo(on: boolean): void;
 }
 
 export function createScene(canvas: HTMLCanvasElement, getState: () => GameState, onArrive: (id: ObjId) => void): SceneApi {
@@ -83,6 +85,8 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   const joy = { x: 0, y: 0 };
   let view = { scale: 1, ox: 0, oy: 0 };
   let time = 0;
+  let demo = false;
+  let nextDemo = 0;
 
   // ---------- Coordenadas ----------
   const iso = (x: number, y: number, z = 0) => ({ x: (x - y) * (TW / 2), y: (x + y) * (TH / 2) - z });
@@ -165,7 +169,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   });
 
   addEventListener('keydown', (e) => {
-    if ((e.target as HTMLElement)?.closest?.('input,textarea,.pc')) return;
+    if (demo || (e.target as HTMLElement)?.closest?.('input,textarea,.pc')) return;
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       keys.add(k);
@@ -197,6 +201,15 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   // ---------- Movimiento ----------
   function update(dt: number) {
     const s = getState();
+    if (demo && !path.length && time > nextDemo) {
+      nextDemo = time + 2 + Math.random() * 3;
+      const h = homeOf(s);
+      const b = blockedSet(s);
+      for (let i = 0; i < 20; i++) {
+        const tx = Math.floor(Math.random() * h.w), ty = Math.floor(Math.random() * h.h);
+        if (free(b, tx, ty)) { goTo([tx, ty], null); break; }
+      }
+    }
     const busy = s.activity && s.activity.kind !== 'pc';
     let vx = 0, vy = 0;
     if (!busy) {
@@ -1302,6 +1315,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     walkTo: (id) => { const o = objsOf(getState()).find((x) => x.id === id); if (o) goTo(o.use, id); },
     playerScreen: () => toScreen(player.x, player.y, 70),
     moving: () => player.step > 0,
+    setDemo: (on) => { demo = on; if (!on) { path = []; target = null; } },
   };
 }
 

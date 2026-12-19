@@ -16,7 +16,7 @@ import { CHAPTERS, goalDone } from '../game/chapters';
 import { CLOTHES, CLOTH_SLOTS, effectText, outfitEffect } from '../game/clothes';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
 import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
-import { setAudio, sfx, unlock } from './audio';
+import { setAudio, setMusicMode, sfx, unlock } from './audio';
 import { gameView, miniForDay, newMiniGame, miniClick, miniTick, type MiniGame, type MiniKind } from './minigames';
 import { MISSION_BY_ID, OUTINGS, isWeekend } from '../game/weekend';
 import type { ActivityKind, ExpenseCat, FurnitureSlot, GameState, Notice, Speed } from '../game/types';
@@ -66,6 +66,9 @@ interface UI {
   menu: ObjId | null;
   nameDraft: string;
   game: MiniGame | null;
+  screen: 'title' | 'game';
+  pause: boolean;
+  panel: 'achs' | 'how' | 'credits' | 'confirmNew' | null;
   phone: boolean;
   goals: boolean;
 }
@@ -78,7 +81,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, goals: false };
+  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, goals: false, screen: restored ? 'game' : 'title', pause: false, panel: null };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
@@ -94,7 +97,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   const canvas = root.querySelector<HTMLCanvasElement>('canvas.scene')!;
   const layer = root.querySelector<HTMLElement>('.hudlayer')!;
   const joyEl = root.querySelector<HTMLElement>('.joy')!;
-  const creating = () => !s.avatar.name;
+  const creating = () => ui.screen === 'game' && !s.avatar.name;
+  const inGame = () => ui.screen === 'game';
   const pcOpen = () => s.activity?.kind === 'pc';
 
   const scene = createScene(canvas, () => s, (id) => {
@@ -133,7 +137,9 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       const near = scene.nearby();
       if (near && !pcOpen() && !creating()) { ui.menu = near; render(); e.preventDefault(); }
     } else if (k === 'escape') {
+      if (!inGame() || creating()) return;
       if (pcOpen()) stopActivity(s);
+      else if (!ui.menu && !ui.modal && !ui.game) ui.pause = !ui.pause;
       ui.menu = null;
       render();
     }
@@ -157,7 +163,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const paused = s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone;
+    const paused = !inGame() || ui.pause || !!ui.panel || s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone;
     const sp = s.settings.speed;
     if (!paused && sp > 0) {
       const a = s.activity;
@@ -170,7 +176,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       }
       if (acc > 5) acc = 0;
     }
-    if (!ui.modal && s.inbox.length) {
+    if (inGame() && !ui.modal && s.inbox.length) {
       ui.modal = s.inbox.shift()!;
       sfx(ui.modal.kind === 'bad' ? 'bad' : ui.modal.kind === 'good' ? 'coin' : 'good');
     }
@@ -186,9 +192,9 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (ui.toast && now > ui.toast.until) ui.toast = null;
     scene.render(dt);
     drawPreview();
-    if (!creating()) updateTutorial();
+    if (inGame() && !creating()) updateTutorial();
     if (now - lastRender > 200) {
-      if (!creating()) {
+      if (inGame() && !creating()) {
         const fresh = updateMeta(meta, s, netWorth(s));
         if (fresh.length) {
           sfx('achievement');
@@ -294,6 +300,23 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'stopAct': stopActivity(s); break;
       case 'closeModal': ui.modal = null; break;
       case 'settings': ui.settings = true; ui.confirmNew = false; break;
+      case 'pause': ui.pause = true; ui.menu = null; break;
+      case 'resume': ui.pause = false; break;
+      case 'saveNow': saveGame(s); saveMeta(meta); ui.toast = { text: es() ? '💾 Partida guardada' : '💾 Game saved', bad: false, until: performance.now() + 2000 }; break;
+      case 'quit': ui.pause = false; ui.menu = null; ui.phone = false; if (pcOpen()) stopActivity(s); ui.screen = 'title'; saveMeta(meta); break;
+      case 'continue': ui.screen = 'game'; ui.panel = null; break;
+      case 'titleNew': if (s.avatar.name) ui.panel = 'confirmNew'; else { ui.screen = 'game'; ui.panel = null; } break;
+      case 'panel': ui.panel = arg as UI['panel']; break;
+      case 'closePanel': ui.panel = null; break;
+      case 'confirmNewYes': {
+        const lang = L();
+        deleteSave();
+        s = newGame(undefined, lang);
+        meta.runs++;
+        saveMeta(meta);
+        Object.assign(ui, { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, nameDraft: '', game: null, panel: null, screen: 'game' });
+        break;
+      }
       case 'closeSettings': ui.settings = false; break;
       case 'lang': s.settings.lang = arg === 'en' ? 'en' : 'es'; document.documentElement.lang = s.settings.lang; break;
       case 'edu': s.settings.edu = !s.settings.edu; break;
@@ -350,9 +373,13 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
 
   // ---------- Capa de interfaz ----------
   function render() {
-    const html = `<div class="hudlayer">${creating() ? creator() : hud() + tutorialCard() + actionArea() + (pcOpen() ? pc() : '')}${ticker()}${overlays()}</div>`;
+    scene.setDemo(!inGame());
+    setMusicMode(inGame() ? 'game' : 'title');
+    const html = !inGame()
+      ? `<div class="hudlayer">${titleView()}${panelView()}${ui.settings ? settingsView() : ''}${ui.toast ? `<div class="toast" role="status">${esc(ui.toast.text)}</div>` : ''}</div>`
+      : `<div class="hudlayer">${creating() ? creator() : hud() + tutorialCard() + actionArea() + (pcOpen() ? pc() : '')}${ticker()}${ui.pause ? pauseView() : ''}${overlays()}</div>`;
     morphdom(layer, html);
-    joyEl.style.visibility = creating() || pcOpen() || ui.phone || ui.menu || ui.game || s.event || s.crisis || s.autopilot || (s.activity && s.activity.kind !== 'pc') ? 'hidden' : '';
+    joyEl.style.visibility = !inGame() || ui.pause || creating() || pcOpen() || ui.phone || ui.menu || ui.game || s.event || s.crisis || s.autopilot || (s.activity && s.activity.kind !== 'pc') ? 'hidden' : '';
   }
 
   const TUTORIAL_DONE: ((s: GameState) => boolean)[] = [
@@ -408,7 +435,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         <div class="controls">
           ${speeds.map((sp) => `<button class="spd ${s.settings.speed === sp ? 'on' : ''}" data-act="speed" data-arg="${sp}" aria-label="${sp === 0 ? tx('pause') : 'x' + sp}">${sp === 0 ? '❚❚' : 'x' + sp}</button>`).join('')}
           <button class="gear phonebtn" data-act="phone" aria-label="${es() ? 'Celular' : 'Phone'}">📱${unreadMsgs(s) ? `<i>${unreadMsgs(s)}</i>` : ''}</button>
-          <button class="gear" data-act="settings" aria-label="${tx('settings')}">⚙</button>
+          <button class="gear" data-act="pause" aria-label="${es() ? 'Menú' : 'Menu'}">☰</button>
         </div>
       </div>
       <div class="needs">
@@ -1039,8 +1066,12 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         <button class="btn" data-act="closeModal">${tx('continue')}</button>
       </div></div>`;
     }
-    if (ui.settings) {
-      out += `<div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+    if (ui.settings) out += settingsView();
+    return out;
+  }
+
+  function settingsView() {
+    return `<div class="overlay"><div class="modal" role="dialog" aria-modal="true">
         <h2>${tx('settings')}</h2>
         <div class="kv"><span>${tx('language')}</span><span class="btns">
           <button class="btn sm ${L() === 'es' ? '' : 'ghost'}" data-act="lang" data-arg="es">Español</button>
@@ -1053,11 +1084,119 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar.' : 'Controls: click or tap to walk, WASD or arrows, E to use.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v1.2 · LM3Games</p>
+        <p class="muted small">${tx('disclaimer')} · v1.3 · LM3Games</p>
         <button class="btn" data-act="closeSettings">${tx('close')}</button>
       </div></div>`;
+  }
+
+  function logo() {
+    return `<div class="logo">
+      <svg class="logoart" viewBox="0 0 320 130" aria-hidden="true">
+        <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#16a34a"/><stop offset="1" stop-color="#4ade80"/></linearGradient></defs>
+        <polyline points="10,120 70,92 110,104 170,62 210,74 290,18" fill="none" stroke="url(#lg)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+        <polygon points="300,8 296,40 270,20" fill="#4ade80"/>
+        <g transform="translate(120 8)">
+          <path d="M14 20 Q0 2 18 0 Q12 10 26 18 Z" fill="#f5e6c8" stroke="#3b2414" stroke-width="2"/>
+          <path d="M66 20 Q80 2 62 0 Q68 10 54 18 Z" fill="#f5e6c8" stroke="#3b2414" stroke-width="2"/>
+          <path d="M20 16 Q40 8 60 16 L58 44 Q56 62 40 64 Q24 62 22 44 Z" fill="#7c4a2a" stroke="#3b2414" stroke-width="2.5"/>
+          <ellipse cx="40" cy="54" rx="13" ry="9" fill="#e9b48f" stroke="#3b2414" stroke-width="2"/>
+          <circle cx="35" cy="54" r="2" fill="#3b2414"/><circle cx="45" cy="54" r="2" fill="#3b2414"/>
+          <circle cx="31" cy="32" r="4" fill="#fff"/><circle cx="49" cy="32" r="4" fill="#fff"/>
+          <circle cx="32" cy="33" r="2" fill="#111"/><circle cx="50" cy="33" r="2" fill="#111"/>
+          <path d="M26 24 L36 27 M54 24 L44 27" stroke="#3b2414" stroke-width="2.5" stroke-linecap="round"/>
+        </g>
+      </svg>
+      <h1><span>BULL</span> <span>RUN</span></h1>
+      <p>${es() ? 'De cero a millonario' : 'From zero to millionaire'}</p>
+    </div>`;
+  }
+
+  function titleView() {
+    const has = !!s.avatar.name;
+    const b = (act: string, label: string, cls = 'ghost', arg = '') => `<button class="btn big ${cls}" data-act="${act}"${arg ? ` data-arg="${arg}"` : ''}>${label}</button>`;
+    return `<div class="title">
+      ${logo()}
+      <nav class="tmenu">
+        ${has ? `<div class="savecard"><b>${esc(s.avatar.name)}</b><span>${es() ? 'Día' : 'Day'} ${Math.floor(s.day) + 1} · ${es() ? 'Cap.' : 'Ch.'} ${Math.min(s.chapter + 1, CHAPTERS.length)}/${CHAPTERS.length} · ${m(netWorth(s), 0)}</span></div>${b('continue', es() ? '▶ Continuar' : '▶ Continue', '')}` : ''}
+        ${b('titleNew', es() ? '✨ Nueva partida' : '✨ New game', has ? 'ghost' : '')}
+        <div class="trow">
+          ${b('settings', es() ? '⚙ Opciones' : '⚙ Options')}
+          ${b('panel', es() ? '🏆 Logros' : '🏆 Achievements', 'ghost', 'achs')}
+        </div>
+        <div class="trow">
+          ${b('panel', es() ? '❓ Cómo jugar' : '❓ How to play', 'ghost', 'how')}
+          ${b('panel', es() ? '⭐ Créditos' : '⭐ Credits', 'ghost', 'credits')}
+        </div>
+      </nav>
+      <p class="tfoot">LM3Games · v1.3</p>
+    </div>`;
+  }
+
+  function panelView() {
+    if (!ui.panel) return '';
+    const close = `<button class="btn" data-act="closePanel">${es() ? 'Volver' : 'Back'}</button>`;
+    let body = '';
+    if (ui.panel === 'confirmNew') {
+      return `<div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+        <h2>${es() ? '¿Empezar una partida nueva?' : 'Start a new game?'}</h2>
+        <p>${es() ? `Se borrará la partida de ${esc(s.avatar.name)}. Tus logros y récords se quedan.` : `${esc(s.avatar.name)}'s game will be deleted. Your achievements and records stay.`}</p>
+        <div class="btns"><button class="btn danger" data-act="confirmNewYes">${es() ? 'Sí, empezar de cero' : 'Yes, start over'}</button>
+        <button class="btn ghost" data-act="closePanel">${tx('cancel')}</button></div></div></div>`;
     }
-    return out;
+    if (ui.panel === 'achs') {
+      body = `<h2>${es() ? 'Logros y récords' : 'Achievements and records'}</h2>
+        <div class="recs">
+          <div><span>${es() ? 'Mejor patrimonio' : 'Best net worth'}</span><b>${m(meta.bestWorth, 0)}</b></div>
+          <div><span>${es() ? 'Más días vividos' : 'Most days lived'}</span><b>${meta.bestDays}</b></div>
+          <div><span>${es() ? 'Partidas' : 'Runs'}</span><b>${meta.runs}</b></div>
+          <div><span>${es() ? 'Logros' : 'Achievements'}</span><b>${meta.achievements.length}/${ACHIEVEMENTS.length}</b></div>
+        </div>
+        <ul class="achs">${ACHIEVEMENTS.map((a) => {
+          const got = meta.achievements.includes(a.id);
+          return `<li class="${got ? 'got' : ''}"><span>${got ? '🏆' : '🔒'}</span><b>${esc(a.name[L()])}</b><small>${esc(a.desc[L()])}</small></li>`;
+        }).join('')}</ul>`;
+    } else if (ui.panel === 'how') {
+      const sec = (icon: string, h: string, p: string) => `<div class="how"><span>${icon}</span><div><b>${h}</b><p>${p}</p></div></div>`;
+      body = `<h2>${es() ? 'Cómo jugar' : 'How to play'}</h2>` + (es() ? [
+        sec('🎯', 'Tu meta', 'Empiezas sin nada y en casa de tus papás. Completa los 8 capítulos (arriba ves sus metas) hasta tener tu primer millón.'),
+        sec('🚶', 'Moverte', 'Toca o haz clic en el piso o en un mueble para ir. En PC también: WASD o flechas, E para usar, Esc para el menú.'),
+        sec('🍔', 'Necesidades', 'Come en la cocina, duerme de noche, ve tele para el ánimo. Si tu salud llega a 0 terminas en el hospital.'),
+        sec('💼', 'Trabajo', 'Sal por la puerta de lunes a viernes para tu turno. Con el minijuego ganas más. Estudia en el escritorio para mejores trabajos.'),
+        sec('📈', 'Dinero', 'En la PC: banco (seguro, poco interés) y bolsa (más riesgo). Los gastos y el alquiler se pagan cada viernes.'),
+        sec('🏠', 'Casa y ropa', 'Mejora muebles, múdate y compra ropa en la PC. Cada cosa te da un beneficio.'),
+        sec('⚠️', 'Cuidado', 'Si tu deuda pasa de $1.000 pierdes la partida. Tus logros se quedan.'),
+      ] : [
+        sec('🎯', 'Your goal', 'You start with nothing at your parents\' place. Complete the 8 chapters (goals at the top) until you make your first million.'),
+        sec('🚶', 'Moving', 'Tap or click the floor or furniture to go there. On PC: WASD or arrows, E to use, Esc for the menu.'),
+        sec('🍔', 'Needs', 'Eat in the kitchen, sleep at night, watch TV for mood. If health hits 0 you end up in hospital.'),
+        sec('💼', 'Work', 'Go out the door Monday to Friday for your shift. The minigame pays more. Study at the desk for better jobs.'),
+        sec('📈', 'Money', 'On the PC: bank (safe, low interest) and stocks (more risk). Expenses and rent are paid every Friday.'),
+        sec('🏠', 'Home and clothes', 'Upgrade furniture, move and buy clothes on the PC. Each one gives a bonus.'),
+        sec('⚠️', 'Careful', 'If your debt goes over $1,000 you lose. Achievements stay.'),
+      ]).join('');
+    } else {
+      body = `<h2>${es() ? 'Créditos' : 'Credits'}</h2>
+        <div class="credits">
+          <p class="big2">Bull Run</p>
+          <p>${es() ? 'Un juego de' : 'A game by'} <b>LM3Games</b> · LM3 Estudio</p>
+          <p>${es() ? 'Idea y dirección' : 'Idea and direction'}: <b>Lufo</b></p>
+          <p>${es() ? 'Míralo en el canal gamer' : 'Watch it on the gaming channel'} <b>lufo23</b></p>
+          <p class="muted small">${es() ? 'Programación, arte y música hechos con código, con ayuda de Claude (IA).' : 'Code, art and music made with code, with help from Claude (AI).'}</p>
+          <p class="muted small">${tx('disclaimer')}</p>
+        </div>`;
+    }
+    return `<div class="overlay"><div class="modal panel" role="dialog" aria-modal="true">${body}${close}</div></div>`;
+  }
+
+  function pauseView() {
+    return `<div class="overlay"><div class="modal pausebox" role="dialog" aria-modal="true">
+      <div class="eyebrow">${es() ? 'Juego en pausa' : 'Game paused'}</div>
+      <h2>${esc(s.avatar.name)} · ${es() ? 'Día' : 'Day'} ${Math.floor(s.day) + 1}</h2>
+      <button class="btn big" data-act="resume">▶ ${es() ? 'Seguir jugando' : 'Resume'}</button>
+      <button class="btn big ghost" data-act="settings">⚙ ${es() ? 'Opciones' : 'Options'}</button>
+      <button class="btn big ghost" data-act="saveNow">💾 ${es() ? 'Guardar' : 'Save'}</button>
+      <button class="btn big ghost" data-act="quit">🏠 ${es() ? 'Salir al inicio' : 'Quit to title'}</button>
+    </div></div>`;
   }
 
   document.documentElement.lang = s.settings.lang;
