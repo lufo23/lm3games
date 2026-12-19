@@ -2,10 +2,10 @@
 // cobra gastos y genera noticias. No sabe nada de la pantalla.
 
 import {
-  COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
+  COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, GROUPS, MEAL_PRICE, NAP_PRICE, SLEEP_FROM, SLEEP_UNTIL, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
   RUMORS_DOWN, RUMORS_UP, SECTORS, SECTOR_NEWS, STAGES, STOCKS, STOCK_BY_ID,
 } from './data';
-import type { ActivityKind, ExpenseCat, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
+import type { ActivityKind, AssetGroup, ExpenseCat, StockDef, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
 
 /** 1 tick = 10 minutos del juego. */
 export const TICKS_PER_DAY = 144;
@@ -63,6 +63,9 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     avatar: { name: '', skin: 1, hair: 0, hairStyle: 0, shirt: 0, pants: 0 },
     activity: null,
     shifts: 0,
+    tutorial: 0,
+    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false },
+    unlocked: [],
     expenses: { housing: 'parents', transport: 'foot', food: 'basic', leisure: 'none', insurance: 'none' },
     owned: [],
     wellbeing: 50,
@@ -173,6 +176,33 @@ export function canInvest(s: GameState): boolean {
   return s.courses.includes('finance');
 }
 
+/** A qué grupo de desbloqueo pertenece cada inversión. */
+export function groupOf(d: StockDef): AssetGroup {
+  if (d.kind === 'crypto') return 'crypto';
+  if (d.kind === 'commodity') return 'commodity';
+  return d.risk >= 3 ? 'risky' : 'safe';
+}
+
+export function groupOpen(s: GameState, g: AssetGroup): boolean {
+  const def = GROUPS.find((x) => x.id === g)!;
+  if (def.course && !s.courses.includes(def.course)) return false;
+  return s.unlocked.includes(g) || netWorth(s) >= def.worth;
+}
+
+/** Revisa si se desbloqueó un grupo nuevo (queda desbloqueado para siempre). */
+function checkUnlocks(s: GameState) {
+  for (const g of GROUPS) {
+    if (s.unlocked.includes(g.id) || !groupOpen(s, g.id)) continue;
+    s.unlocked.push(g.id);
+    if (g.id === 'safe') continue;
+    addNews(s, 'life', 'good', { es: `Desbloqueaste: ${g.name.es}`, en: `Unlocked: ${g.name.en}` });
+    notify(s, { kind: 'good', title: { es: `¡Desbloqueaste ${g.name.es}!`, en: `You unlocked ${g.name.en}!` }, text: {
+      es: 'Ya puedes invertir en ellas desde el Mercado de tu PC. Más ganancia posible, más riesgo.',
+      en: 'You can now invest in them from the Market on your PC. More possible gain, more risk.',
+    } });
+  }
+}
+
 export function jobAvailable(s: GameState, id: string): boolean {
   const j = JOB_BY_ID[id];
   if (!j || j.soon) return false;
@@ -220,6 +250,7 @@ export function tick(s: GameState) {
   s.tick++;
   movePrices(s);
   lifeTick(s);
+  if (s.tick % 6 === 0) checkUnlocks(s);
   const before = Math.floor(s.day);
   s.day = s.tick / TICKS_PER_DAY;
   if (Math.floor(s.day) > before) endOfDay(s);
@@ -233,7 +264,8 @@ function movePrices(s: GameState) {
   for (const d of STOCKS) {
     const st = s.stocks[d.id];
     const sigma = d.sigma * sigMul;
-    let lr = (d.mu + muExtra * (0.5 + d.sigma) - 0.5 * sigma * sigma) * DT_YEAR + sigma * Math.sqrt(DT_YEAR) * gauss(s) + market;
+    const extra = d.haven ? (r === 'panic' ? 1.2 : r === 'boom' ? -0.2 : 0) : muExtra * (0.5 + Math.min(d.sigma, 1));
+    let lr = (d.mu + extra - 0.5 * sigma * sigma) * DT_YEAR + sigma * Math.sqrt(DT_YEAR) * gauss(s) + market;
     if (st.pendingTicks > 0) {
       const part = st.pending / st.pendingTicks;
       lr += part;
@@ -241,8 +273,8 @@ function movePrices(s: GameState) {
       st.pendingTicks--;
     }
     // Las empresas muy caídas tienden a recuperarse un poco (y las infladas a bajar).
-    lr += -0.0004 * Math.log(st.price / d.basePrice);
-    st.price = Math.max(0.5, st.price * Math.exp(lr));
+    lr += ((-0.0004 * 20) / TICKS_PER_DAY) * Math.log(st.price / d.basePrice);
+    st.price = Math.max(d.kind === 'crypto' ? 0.01 : 0.5, st.price * Math.exp(lr));
     st.intraday.push(st.price);
     if (st.intraday.length > TICKS_PER_DAY + 1) st.intraday.shift();
   }
@@ -457,6 +489,8 @@ const ok: Result = { ok: true };
 export function buy(s: GameState, id: string, qty: number): Result {
   if (!canInvest(s)) return { ok: false, reason: { es: 'Primero toma el curso Finanzas básicas.', en: 'Take the Money basics course first.' } };
   const st = s.stocks[id];
+  const g = GROUPS.find((x) => x.id === groupOf(STOCK_BY_ID[id]))!;
+  if (!groupOpen(s, g.id)) return { ok: false, reason: { es: `Bloqueado. Necesitas: ${g.need.es}.`, en: `Locked. You need: ${g.need.en}.` } };
   qty = Math.floor(qty);
   if (!st || qty <= 0) return { ok: false, reason: { es: 'Cantidad inválida.', en: 'Invalid amount.' } };
   const total = st.price * qty + FEE;
@@ -591,9 +625,41 @@ export function startActivity(s: GameState, kind: ActivityKind): Result {
   if (kind === 'study' && n.energy < 15) return { ok: false, reason: { es: 'Estás muy cansado para estudiar.', en: 'Too tired to study.' } };
   if (kind === 'eat' && n.hunger > 95) return { ok: false, reason: { es: 'No tienes hambre.', en: "You're not hungry." } };
   if ((kind === 'sleep' || kind === 'nap') && n.energy > 90) return { ok: false, reason: { es: 'No tienes sueño.', en: "You're not sleepy." } };
+  if (kind === 'sleep' && !isNight(s)) return { ok: false, reason: { es: 'Solo puedes dormir de noche (de 20:00 a 5:00). De día puedes tomar una siesta pagada.', en: 'You can only sleep at night (20:00 to 5:00). During the day you can take a paid nap.' } };
+  if (kind === 'nap') {
+    if (isNight(s)) return { ok: false, reason: { es: 'Es de noche: mejor duerme.', en: "It's night: just sleep." } };
+    if (s.cash < NAP_PRICE) return { ok: false, reason: NO_CASH };
+    s.cash -= NAP_PRICE;
+    s.week.expenses += NAP_PRICE;
+  }
+  if (kind === 'eat') {
+    const price = mealPrice(s);
+    if (s.cash >= price) {
+      s.cash -= price;
+      s.week.expenses += price;
+      leftovers = false;
+    } else {
+      leftovers = true;
+      notify(s, { kind: 'info', text: { es: 'No te alcanza para comprar comida: comes sobras. Llenan menos.', en: "You can't afford food: you eat leftovers. They fill less." } });
+    }
+    s.stats.meals++;
+  }
+  if (kind === 'sleep') s.stats.sleeps++;
+  if (kind === 'pc') s.stats.pcUses++;
   const d = activityDef(s, kind);
   s.activity = { kind, ticksLeft: d.ticks, total: d.ticks };
   return ok;
+}
+
+let leftovers = false;
+
+export function isNight(s: GameState): boolean {
+  const m = clockMinutes(s);
+  return m >= SLEEP_FROM || m < SLEEP_UNTIL;
+}
+
+export function mealPrice(s: GameState): number {
+  return MEAL_PRICE[s.expenses.food] ?? 4;
 }
 
 export function stopActivity(s: GameState) {
@@ -617,7 +683,7 @@ function lifeTick(s: GameState) {
       break;
     case 'eat': {
       const food = s.expenses.food === 'restaurants' ? 1.4 : s.expenses.food === 'healthy' ? 1.2 : 1;
-      n.hunger += 13 * power(s, 'kitchen') * food;
+      n.hunger += 13 * power(s, 'kitchen') * food * (leftovers ? 0.5 : 1);
       if (s.furniture.kitchen >= 2) n.fun += 1;
       break;
     }

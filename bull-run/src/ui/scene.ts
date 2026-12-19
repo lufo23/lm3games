@@ -50,6 +50,7 @@ export interface SceneApi {
   walkTo(id: ObjId): void;
   /** Para mostrar el menú de acciones junto al personaje. */
   playerScreen(): { x: number; y: number };
+  moving(): boolean;
 }
 
 export function createScene(canvas: HTMLCanvasElement, getState: () => GameState, onArrive: (id: ObjId) => void): SceneApi {
@@ -607,6 +608,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     nearby,
     walkTo: (id) => { const o = OBJS.find((x) => x.id === id)!; goTo(o.use, id); },
     playerScreen: () => toScreen(player.x, player.y, 70),
+    moving: () => player.step > 0,
   };
 }
 

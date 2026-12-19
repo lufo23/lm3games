@@ -21,7 +21,7 @@ describe('motor de Bull Run', () => {
     s.expenses.leisure = 'gym';
     days(s, 7);
     expect(s.lastWeek).not.toBeNull();
-    expect(s.lastWeek!.expenses).toBe(35 + 15);
+    expect(s.lastWeek!.expenses).toBe(15);
   });
 
   it('trabajar un turno paga y cansa', () => {
@@ -56,6 +56,45 @@ describe('motor de Bull Run', () => {
       while (s.activity) tick(s);
     }
     expect(s.courses).toContain('finance');
+  });
+
+  it('solo se duerme de noche; la siesta cuesta dinero', () => {
+    const s = newGame(12);
+    s.needs.energy = 40;
+    expect(startActivity(s, 'sleep').ok).toBe(false);
+    expect(startActivity(s, 'nap').ok).toBe(false); // sin dinero
+    s.cash = 20;
+    expect(startActivity(s, 'nap').ok).toBe(true);
+    expect(s.cash).toBe(10);
+  });
+
+  it('comer cuesta dinero; sin dinero se comen sobras', () => {
+    const s = newGame(13);
+    s.needs.hunger = 30;
+    expect(startActivity(s, 'eat').ok).toBe(true);
+    while (s.activity) tick(s);
+    const broke = s.needs.hunger;
+    const t = newGame(13);
+    t.needs.hunger = 30;
+    t.cash = 10;
+    startActivity(t, 'eat');
+    expect(t.cash).toBe(6);
+    while (t.activity) tick(t);
+    expect(t.needs.hunger).toBeGreaterThan(broke);
+  });
+
+  it('las inversiones avanzadas se desbloquean con el progreso', () => {
+    const s = newGame(14);
+    s.courses.push('finance');
+    s.cash = 1000;
+    expect(buy(s, 'cfv', 1).ok).toBe(true); // acción segura
+    expect(buy(s, 'pxp', 1).ok).toBe(false); // de riesgo: falta patrimonio
+    s.cash = 20000;
+    expect(buy(s, 'pxp', 1).ok).toBe(true);
+    expect(buy(s, 'oro', 1).ok).toBe(true);
+    expect(buy(s, 'btz', 1).ok).toBe(false); // falta Cripto 101
+    s.courses.push('crypto');
+    expect(buy(s, 'btz', 1).ok).toBe(true);
   });
 
   it('comprar una mejor cama cuesta dinero', () => {
@@ -98,6 +137,7 @@ describe('motor de Bull Run', () => {
   it('si no alcanza para los gastos, usa deuda', () => {
     const s = newGame(5);
     s.expenses.housing = 'house';
+    s.expenses.leisure = 'outings';
     days(s, 7);
     expect(s.debt).toBeGreaterThan(0);
     expect(s.cash).toBe(0);

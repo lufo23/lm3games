@@ -5,7 +5,10 @@ export type Lang = 'es' | 'en';
 /** Texto en los dos idiomas. */
 export type T = { es: string; en: string };
 
-export type SectorId = 'tech' | 'food' | 'energy' | 'fun' | 'health';
+export type SectorId = 'tech' | 'food' | 'energy' | 'fun' | 'health' | 'crypto' | 'commodity';
+export type AssetKind = 'stock' | 'crypto' | 'commodity';
+/** Grupos de inversión que se desbloquean poco a poco. */
+export type AssetGroup = 'safe' | 'risky' | 'commodity' | 'crypto';
 export type ExpenseCat = 'housing' | 'transport' | 'food' | 'leisure' | 'insurance';
 export type Speed = 0 | 1 | 2 | 4;
 
@@ -23,6 +26,9 @@ export interface StockDef {
   /** Dividendo anual como fracción del precio. */
   dividend: number;
   risk: 1 | 2 | 3 | 4;
+  kind?: AssetKind;
+  /** Sube cuando hay pánico (refugio, como el oro). */
+  haven?: boolean;
 }
 
 export interface StockState {
@@ -131,6 +137,10 @@ export interface GameState {
   /** Lo que el personaje está haciendo ahora (dormir, comer, trabajar...). */
   activity: Activity | null;
   shifts: number;
+  /** Paso del tutorial (-1 = terminado o saltado). */
+  tutorial: number;
+  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean };
+  unlocked: AssetGroup[];
   expenses: Record<ExpenseCat, string>;
   owned: string[];
   wellbeing: number;

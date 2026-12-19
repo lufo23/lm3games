@@ -9,6 +9,8 @@ export const SECTORS: Record<SectorId, T> = {
   energy: { es: 'Energía', en: 'Energy' },
   fun: { es: 'Entretenimiento', en: 'Entertainment' },
   health: { es: 'Salud', en: 'Health' },
+  crypto: { es: 'Cripto', en: 'Crypto' },
+  commodity: { es: 'Materias primas', en: 'Commodities' },
 };
 
 export const STOCKS: StockDef[] = [
@@ -62,6 +64,38 @@ export const STOCKS: StockDef[] = [
     name: { es: 'DoctorBot', en: 'DoctorBot' },
     desc: { es: 'Robots que atienden consultas. Recetan siesta para todo.', en: 'Robots that see patients. Prescribe naps for everything.' },
   },
+  // Oro y materias primas
+  {
+    id: 'oro', ticker: 'ORO', sector: 'commodity', kind: 'commodity', haven: true, basePrice: 180, mu: 0.05, sigma: 0.18, dividend: 0, risk: 1,
+    name: { es: 'Oro', en: 'Gold' },
+    desc: { es: 'El refugio clásico: cuando todos tienen miedo, el oro suele subir.', en: 'The classic safe haven: when everyone panics, gold tends to rise.' },
+  },
+  {
+    id: 'pet', ticker: 'PET', sector: 'commodity', kind: 'commodity', basePrice: 70, mu: 0.03, sigma: 0.38, dividend: 0, risk: 2,
+    name: { es: 'Petróleo', en: 'Oil' },
+    desc: { es: 'Sube y baja con las noticias del mundo.', en: 'Moves with world news.' },
+  },
+  {
+    id: 'cob', ticker: 'COB', sector: 'commodity', kind: 'commodity', basePrice: 9, mu: 0.06, sigma: 0.3, dividend: 0, risk: 2,
+    name: { es: 'Cobre', en: 'Copper' },
+    desc: { es: 'Todo lo eléctrico lleva cobre. Perú produce mucho.', en: 'Everything electric uses copper.' },
+  },
+  // Cripto
+  {
+    id: 'btz', ticker: 'BTZ', sector: 'crypto', kind: 'crypto', basePrice: 900, mu: 0.35, sigma: 1.2, dividend: 0, risk: 4,
+    name: { es: 'BitZorro', en: 'BitFox' },
+    desc: { es: 'La cripto más famosa del juego. Nadie sabe quién la creó.', en: "The game's most famous crypto. Nobody knows who made it." },
+  },
+  {
+    id: 'etx', ticker: 'ETX', sector: 'crypto', kind: 'crypto', basePrice: 60, mu: 0.3, sigma: 1.4, dividend: 0, risk: 4,
+    name: { es: 'Etercito', en: 'Etherette' },
+    desc: { es: 'Promete contratos inteligentes. A veces son tontos.', en: 'Promises smart contracts. Sometimes they are dumb.' },
+  },
+  {
+    id: 'prr', ticker: 'PRR', sector: 'crypto', kind: 'crypto', basePrice: 0.8, mu: 0.2, sigma: 2.2, dividend: 0, risk: 4,
+    name: { es: 'PerroCoin', en: 'DoggoCoin' },
+    desc: { es: 'Una memecoin con un perro. Puede multiplicarse o desaparecer.', en: 'A memecoin with a dog. It can moon or vanish.' },
+  },
 ];
 
 export const STOCK_BY_ID: Record<string, StockDef> = Object.fromEntries(STOCKS.map((s) => [s.id, s]));
@@ -98,7 +132,7 @@ export interface CourseDef {
 
 export const COURSES: CourseDef[] = [
   {
-    id: 'finance', kind: 'money', cost: 60, days: 2,
+    id: 'finance', kind: 'money', cost: 40, days: 2,
     name: { es: 'Finanzas básicas', en: 'Money basics' },
     desc: { es: 'Abre tu cuenta de inversión para comprar acciones.', en: 'Opens your brokerage account to buy stocks.' },
   },
@@ -106,6 +140,11 @@ export const COURSES: CourseDef[] = [
     id: 'customer', kind: 'work', cost: 200, days: 7,
     name: { es: 'Atención al cliente', en: 'Customer service' },
     desc: { es: 'Te permite trabajar de cajero.', en: 'Lets you work as a cashier.' },
+  },
+  {
+    id: 'crypto', kind: 'money', cost: 500, days: 3,
+    name: { es: 'Cripto 101', en: 'Crypto 101' },
+    desc: { es: 'Necesario para invertir en cripto (y tener $10.000 de patrimonio).', en: 'Needed to invest in crypto (plus $10,000 net worth).' },
   },
   {
     id: 'news', kind: 'money', cost: 400, days: 6,
@@ -164,9 +203,9 @@ export const EXPENSES: Record<ExpenseCat, { name: T; options: ExpenseOpt[] }> = 
   food: {
     name: { es: 'Comida', en: 'Food' },
     options: [
-      { id: 'basic', cost: 35, well: 0, name: { es: 'Básica', en: 'Basic' }, note: { es: 'Lo justo para vivir.', en: 'Just enough to live.' } },
-      { id: 'healthy', cost: 65, well: 12, name: { es: 'Saludable', en: 'Healthy' }, note: { es: '+12 bienestar: te enfermas menos.', en: '+12 wellbeing: you get sick less.' } },
-      { id: 'restaurants', cost: 140, well: 15, contacts: 1, name: { es: 'Restaurantes', en: 'Restaurants' }, note: { es: '+15 bienestar, +1 contacto por semana.', en: '+15 wellbeing, +1 contact per week.' } },
+      { id: 'basic', cost: 0, well: 0, name: { es: 'Básica', en: 'Basic' }, note: { es: '$4 por comida. Llena lo justo.', en: '$4 per meal. Fills you up just enough.' } },
+      { id: 'healthy', cost: 0, well: 12, name: { es: 'Saludable', en: 'Healthy' }, note: { es: '$8 por comida. Llena más y +12 bienestar.', en: '$8 per meal. Fills more and +12 wellbeing.' } },
+      { id: 'restaurants', cost: 0, well: 15, contacts: 1, name: { es: 'Delivery de restaurante', en: 'Restaurant delivery' }, note: { es: '$16 por comida. Llena mucho, +15 bienestar y +1 contacto por semana.', en: '$16 per meal. Very filling, +15 wellbeing and +1 contact per week.' } },
     ],
   },
   leisure: {
@@ -347,4 +386,29 @@ export const HAIR_STYLES: T[] = [
   { es: 'Largo', en: 'Long' },
   { es: 'Gorra', en: 'Cap' },
   { es: 'Rapado', en: 'Buzz' },
+];
+
+/** Precio de cada comida según el tipo de comida elegido. */
+export const MEAL_PRICE: Record<string, number> = { basic: 4, healthy: 8, restaurants: 16 };
+export const NAP_PRICE = 10;
+/** Se puede dormir desde las 20:00 hasta las 5:00. */
+export const SLEEP_FROM = 20 * 60;
+export const SLEEP_UNTIL = 5 * 60;
+
+export const GROUPS: { id: 'safe' | 'risky' | 'commodity' | 'crypto'; name: T; need: T; worth: number; course?: string }[] = [
+  { id: 'safe', name: { es: 'Acciones seguras', en: 'Safe stocks' }, need: { es: 'Curso Finanzas básicas', en: 'Money basics course' }, worth: 0, course: 'finance' },
+  { id: 'risky', name: { es: 'Acciones de riesgo', en: 'Risky stocks' }, need: { es: 'Patrimonio de $1.500', en: '$1,500 net worth' }, worth: 1500, course: 'finance' },
+  { id: 'commodity', name: { es: 'Oro y materias primas', en: 'Gold and commodities' }, need: { es: 'Patrimonio de $5.000', en: '$5,000 net worth' }, worth: 5000, course: 'finance' },
+  { id: 'crypto', name: { es: 'Cripto', en: 'Crypto' }, need: { es: 'Curso Cripto 101 y patrimonio de $10.000', en: 'Crypto 101 course and $10,000 net worth' }, worth: 10000, course: 'crypto' },
+];
+
+export const TUTORIAL: T[] = [
+  { es: 'Camina: toca el piso, usa WASD o el joystick.', en: 'Walk: tap the floor, use WASD or the joystick.' },
+  { es: 'Ve a la puerta y trabaja tu primer turno.', en: 'Go to the door and work your first shift.' },
+  { es: 'Ve a la cocina y come algo (cada comida cuesta dinero).', en: 'Go to the kitchen and eat (each meal costs money).' },
+  { es: 'Siéntate en el escritorio y usa la PC.', en: 'Sit at the desk and use the PC.' },
+  { es: 'En la PC, entra a Trabajo e inscríbete en Finanzas básicas ($40).', en: 'On the PC, open Work and enroll in Money basics ($40).' },
+  { es: 'Estudia en el escritorio hasta terminar el curso.', en: 'Study at the desk until you finish the course.' },
+  { es: 'En la PC, entra a Mercado y compra tu primera acción.', en: 'On the PC, open Market and buy your first stock.' },
+  { es: 'Cuando sea de noche (desde las 20:00), duerme en tu cama.', en: 'When it is night (from 20:00), sleep in your bed.' },
 ];
