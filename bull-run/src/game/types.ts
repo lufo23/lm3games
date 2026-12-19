@@ -118,6 +118,10 @@ export interface Avatar {
   hairStyle: number;
   shirt: number;
   pants: number;
+  /** Cuerpo: masculino o femenino. */
+  body: 'm' | 'f';
+  /** Ropa puesta (ids de CLOTHES). */
+  outfit: Record<'top' | 'bottom' | 'shoes' | 'extra', string>;
 }
 
 export interface Notice {
@@ -218,6 +222,8 @@ export interface GameState {
   inbox: Notice[];
   /** Capítulo actual de la historia (0..7; 8 = terminada). */
   chapter: number;
+  /** Ropa comprada (ids de CLOTHES). */
+  wardrobe: string[];
   won: boolean;
   wonSeen: boolean;
   bestStage: number;

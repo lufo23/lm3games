@@ -390,6 +390,9 @@ export const HAIR_STYLES: T[] = [
   { es: 'Largo', en: 'Long' },
   { es: 'Gorra', en: 'Cap' },
   { es: 'Rapado', en: 'Buzz' },
+  { es: 'Cola', en: 'Ponytail' },
+  { es: 'Moño', en: 'Bun' },
+  { es: 'Rizado', en: 'Curly' },
 ];
 
 /** Precio de cada comida según el tipo de comida elegido. */

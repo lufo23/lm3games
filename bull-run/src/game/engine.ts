@@ -7,6 +7,7 @@ import {
 } from './data';
 import { EVENTS as LIFE_EVENTS, EVENT_BY_ID } from './events';
 import { CHAPTERS, goalDone } from './chapters';
+import { CLOTH_BY_ID, STARTER_OUTFIT, STARTER_WARDROBE, outfitEffect } from './clothes';
 import { MISSIONS, MISSION_BY_ID, OUTINGS_PER_DAY, OUTING_BY_ID, freshToday, isWeekend } from './weekend';
 import type { PhoneFrom, PhoneOffer, ActivityKind, AssetGroup, ExpenseCat, StockDef, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
 
@@ -67,7 +68,8 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     needs: { hunger: 80, energy: 85, fun: 70, health: 100 },
     furniture: { bed: 0, kitchen: 0, sofa: 0, desk: 0 },
     deco: [],
-    avatar: { name: '', skin: 1, hair: 0, hairStyle: 0, shirt: 0, pants: 0 },
+    avatar: { name: '', skin: 1, hair: 0, hairStyle: 0, shirt: 0, pants: 0, body: 'm', outfit: { ...STARTER_OUTFIT } },
+    wardrobe: [...STARTER_WARDROBE],
     activity: null,
     shifts: 0,
     tutorial: 0,
@@ -172,7 +174,7 @@ export function power(s: GameState, slot: FurnitureSlot): number {
 
 /** Horas de curso que avanzas por hora de estudio. */
 export function studySpeed(s: GameState): number {
-  return (0.6 + s.wellbeing / 125) * power(s, 'desk');
+  return (0.6 + s.wellbeing / 125) * power(s, 'desk') * (1 + outfitEffect(s.avatar.outfit).study);
 }
 
 export function courseHours(id: string): number {
@@ -185,7 +187,7 @@ export function currentPay(s: GameState): number {
 }
 
 export function shiftPay(s: GameState): number {
-  return Math.round(currentPay(s) / 5);
+  return Math.round((currentPay(s) / 5) * (1 + outfitEffect(s.avatar.outfit).pay));
 }
 
 /** Minutos del reloj (0 a 1439). */
@@ -871,9 +873,10 @@ function lifeTick(s: GameState) {
   const a = s.activity?.kind;
   const decoFun = 1 + s.deco.length * DECO_FUN_BONUS;
   // Lo que baja solo con el tiempo.
+  const wear = outfitEffect(s.avatar.outfit);
   n.hunger -= 0.22;
-  n.energy -= a === 'sleep' || a === 'nap' ? 0 : 0.2;
-  n.fun -= 0.15;
+  n.energy -= a === 'sleep' || a === 'nap' ? 0 : 0.2 * (1 - wear.energy);
+  n.fun -= 0.15 * (1 - wear.fun);
   switch (a) {
     case 'sleep':
     case 'nap':
@@ -1188,14 +1191,16 @@ function finishOuting(s: GameState) {
   const n = s.needs;
   if (o.fun) n.fun = clampNeed(n.fun + o.fun);
   if (o.energy) n.energy = clampNeed(n.energy + o.energy);
-  if (o.contacts) s.contacts += o.contacts;
+  const social = o.gig ? 0 : outfitEffect(s.avatar.outfit).social;
+  if (o.contacts || social) s.contacts += (o.contacts ?? 0) + social;
   if (o.wellbeing) s.wellbeing = clamp(s.wellbeing + o.wellbeing, 0, 100);
   if (o.pay) { s.cash += o.pay; s.week.salary += o.pay; }
   if (o.gig) { s.today.gigs++; s.stats.gigs++; } else { s.today.outings++; s.stats.outings++; }
   if (o.id === 'park') s.today.park++;
   const bits: string[] = [];
   if (o.pay) bits.push(`+$${o.pay}`);
-  if (o.contacts) bits.push(`+${o.contacts} ${o.contacts === 1 ? 'contacto' : 'contactos'}`);
+  const gotC = (o.contacts ?? 0) + social;
+  if (gotC) bits.push(`+${gotC} ${gotC === 1 ? 'contacto' : 'contactos'}`);
   if (o.fun && o.fun > 0) bits.push('+ánimo');
   if (o.wellbeing && o.wellbeing > 0) bits.push('+bienestar');
   const bitsEn = bits.map((b) => b.replace('contactos', 'contacts').replace('contacto', 'contact').replace('ánimo', 'mood').replace('bienestar', 'wellbeing'));
@@ -1275,6 +1280,23 @@ export function buyFurniture(s: GameState, slot: FurnitureSlot): Result {
   return ok;
 }
 
+export function buyCloth(s: GameState, id: string): Result {
+  const c = CLOTH_BY_ID[id];
+  if (!c) return { ok: false, reason: { es: 'No existe.', en: 'Not found.' } };
+  if (s.wardrobe.includes(id)) return wearCloth(s, id);
+  if (s.cash < c.price) return { ok: false, reason: NO_CASH };
+  s.cash -= c.price;
+  s.wardrobe.push(id);
+  return wearCloth(s, id);
+}
+
+export function wearCloth(s: GameState, id: string): Result {
+  const c = CLOTH_BY_ID[id];
+  if (!c || !s.wardrobe.includes(id)) return { ok: false, reason: { es: 'No la tienes.', en: "You don't own it." } };
+  s.avatar.outfit[c.slot] = id;
+  return ok;
+}
+
 export function buyDeco(s: GameState, id: string): Result {
   const d = DECO.find((x) => x.id === id);
   if (!d || s.deco.includes(id)) return { ok: false, reason: { es: 'Ya la tienes.', en: 'Already owned.' } };
@@ -1295,6 +1317,8 @@ export function migrate(saved: GameState): GameState {
   s.needs = { ...fresh.needs, ...(saved.needs ?? {}) };
   s.furniture = { ...fresh.furniture, ...(saved.furniture ?? {}) };
   s.avatar = { ...fresh.avatar, ...(saved.avatar ?? {}) };
+  s.avatar.outfit = { ...fresh.avatar.outfit, ...(saved.avatar?.outfit ?? {}) };
+  if (!Array.isArray(s.wardrobe)) s.wardrobe = [...STARTER_WARDROBE];
   s.stats = { ...fresh.stats, ...(saved.stats ?? {}) };
   s.expenses = { ...fresh.expenses, ...(saved.expenses ?? {}) };
   if (!Array.isArray(s.unlocked)) s.unlocked = [];

@@ -7,12 +7,13 @@ import {
   PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
 } from '../game/data';
 import {
-  activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
+  activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyCloth, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { EVENT_BY_ID } from '../game/events';
 import { CHAPTERS, goalDone } from '../game/chapters';
+import { CLOTHES, CLOTH_SLOTS, effectText, outfitEffect } from '../game/clothes';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
 import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
 import { setAudio, sfx, unlock } from './audio';
@@ -24,8 +25,8 @@ import { esc, money, pct, sparkline } from './format';
 import { t, type Key } from './i18n';
 import { createScene, type ObjId } from './scene';
 
-type Tab = 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'expenses' | 'shop';
-const TABS: Tab[] = ['home', 'market', 'portfolio', 'bank', 'work', 'expenses', 'shop'];
+type Tab = 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'expenses' | 'shop' | 'clothes';
+const TABS: Tab[] = ['home', 'market', 'portfolio', 'bank', 'work', 'expenses', 'shop', 'clothes'];
 
 /** Segundos reales por tick (10 minutos del juego) en velocidad x1. */
 const REAL_SEC_PER_TICK = 2.1;
@@ -40,6 +41,7 @@ const ICONS: Record<Tab, string> = {
   work: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 5-7 8-7s7 2 8 7"/>',
   expenses: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   shop: '<path d="M4 7h16l-1.5 12h-13z"/><path d="M9 7a3 3 0 016 0"/>',
+  clothes: '<path d="M8 4l-5 3 2 4 2-1v10h10V10l2 1 2-4-5-3c-1 2-2.5 3-4 3s-3-1-4-3z"/>',
 };
 
 const OBJ_ACTIONS: Record<ObjId, ActivityKind[]> = {
@@ -183,8 +185,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (ui.game && miniTick(ui.game, now)) render();
     if (ui.toast && now > ui.toast.until) ui.toast = null;
     scene.render(dt);
-    if (creating()) drawPreview();
-    else updateTutorial();
+    drawPreview();
+    if (!creating()) updateTutorial();
     if (now - lastRender > 200) {
       if (!creating()) {
         const fresh = updateMeta(meta, s, netWorth(s));
@@ -242,6 +244,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'job': return run(setJob(s, arg));
       case 'furn': return run(buyFurniture(s, arg as FurnitureSlot));
       case 'deco': return run(buyDeco(s, arg));
+      case 'cloth': { const had = s.wardrobe.includes(arg); const r = buyCloth(s, arg); if (r.ok && !had) sfx('coin'); return run(r); }
       case 'move': return run(moveHome(s, arg));
       case 'phone': ui.phone = !ui.phone; ui.menu = null; if (!ui.phone) s.phone.forEach((x) => (x.read = true)); break;
       case 'offer': { const r = acceptOffer(s, n); if (r.ok) { sfx('coin'); if (s.activity?.kind === 'out') { ui.phone = false; s.phone.forEach((x) => (x.read = true)); } } return run(r); }
@@ -319,7 +322,11 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       }
       case 'av': {
         const [k, v] = arg.split(':');
-        (s.avatar as unknown as Record<string, number>)[k] = Number(v);
+        if (k === 'body') {
+          s.avatar.body = v === 'f' ? 'f' : 'm';
+          if (v === 'f' && s.avatar.hairStyle === 0) s.avatar.hairStyle = 1;
+          if (v === 'm' && s.avatar.hairStyle === 1) s.avatar.hairStyle = 0;
+        } else (s.avatar as unknown as Record<string, number>)[k] = Number(v);
         break;
       }
       case 'createDone': {
@@ -530,7 +537,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return `<div class="pc" role="dialog" aria-label="PC">
       <div class="pcbar"><b>BullOS</b><span class="muted small">${clock()}</span><button class="x" data-act="closePc" aria-label="${tx('close')}">×</button></div>
       <nav class="pcnav">${tabs().map((k) => `<button class="navbtn ${ui.tab === k ? 'on' : ''}" data-act="tab" data-arg="${k}">
-        <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${k === 'shop' ? (es() ? 'Tienda' : 'Shop') : tx(k)}</span></button>`).join('')}</nav>
+        <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${k === 'shop' ? (es() ? 'Tienda' : 'Shop') : k === 'clothes' ? (es() ? 'Ropa' : 'Clothes') : tx(k)}</span></button>`).join('')}</nav>
       <main class="pcmain">${view()}</main>
     </div>`;
   }
@@ -549,6 +556,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'work': return workView();
       case 'expenses': return expensesView();
       case 'shop': return shopView();
+      case 'clothes': return clothesView();
     }
   }
 
@@ -583,6 +591,27 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     </section>`;
   }
 
+  function clothesView() {
+    const wear = outfitEffect(s.avatar.outfit);
+    const bonus = effectText(wear);
+    return `<section class="grid">
+      <div class="card wardrobe"><h2>${es() ? 'Tu ropa' : 'Your outfit'}</h2>
+        <div class="crow"><canvas class="preview" width="160" height="200"></canvas>
+        <div><p class="muted small">${es() ? 'Cada prenda te da un beneficio mientras la llevas puesta. Solo cuenta lo que tienes puesto.' : 'Each item gives a bonus while you wear it. Only what you are wearing counts.'}</p>
+        <div class="kv"><span>${es() ? 'Beneficios ahora' : 'Current bonus'}</span></div><p class="bonus">${esc(bonus[L()])}</p></div></div>
+      </div>
+      ${CLOTH_SLOTS.map((sl) => `<div class="card"><h2>${esc(sl.name[L()])}</h2><ul class="opts">${CLOTHES.filter((c) => c.slot === sl.id).map((c) => {
+        const own = s.wardrobe.includes(c.id);
+        const on = s.avatar.outfit[c.slot] === c.id;
+        const sw = `<i class="cdot" style="background:${c.color ?? (c.slot === 'top' ? SHIRTS[s.avatar.shirt] : c.slot === 'bottom' ? PANTS[s.avatar.pants] : '#334155')}"></i>`;
+        const btn = on ? `<span class="pill">${es() ? 'Puesta' : 'Wearing'}</span>`
+          : own ? `<button class="btn sm ghost" data-act="cloth" data-arg="${c.id}">${es() ? 'Ponerte' : 'Wear'}</button>`
+          : `<button class="btn sm" data-act="cloth" data-arg="${c.id}" ${s.cash < c.price ? 'disabled' : ''}>${m(c.price, 0)}</button>`;
+        return `<li class="${on ? 'cur' : ''}"><div><b>${sw}${esc(c.name[L()])}</b><span class="muted small">${esc(effectText(c.effect)[L()])}</span></div>${btn}</li>`;
+      }).join('')}</ul></div>`).join('')}
+    </section>`;
+  }
+
   function creator() {
     const sw = (k: string, list: string[], cur: number) => `<div class="swatches">${list.map((c, i) => `<button class="sw ${i === cur ? 'on' : ''}" style="background:${c}" data-act="av" data-arg="${k}:${i}" aria-label="${k} ${i + 1}"></button>`).join('')}</div>`;
     const a = s.avatar;
@@ -592,6 +621,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       <div class="cfields">
         <label for="avname">${es() ? 'Nombre' : 'Name'}</label>
         <input id="avname" maxlength="16" autocomplete="off" value="${esc(ui.nameDraft)}" placeholder="${es() ? 'Tu nombre' : 'Your name'}">
+        <span class="lbl">${es() ? 'Cuerpo' : 'Body'}</span>
+        <div class="btns seg">${(['m', 'f'] as const).map((b) => `<button class="btn sm ${a.body === b ? '' : 'ghost'}" data-act="av" data-arg="body:${b}">${b === 'm' ? (es() ? '👨 Hombre' : '👨 Male') : (es() ? '👩 Mujer' : '👩 Female')}</button>`).join('')}</div>
         <span class="lbl">${es() ? 'Piel' : 'Skin'}</span>${sw('skin', SKINS, a.skin)}
         <span class="lbl">${es() ? 'Pelo' : 'Hair'}</span>${sw('hair', HAIRS, a.hair)}
         <div class="btns">${HAIR_STYLES.map((h, i) => `<button class="btn sm ${i === a.hairStyle ? '' : 'ghost'}" data-act="av" data-arg="hairStyle:${i}">${esc(h[L()])}</button>`).join('')}</div>
@@ -610,7 +641,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     g.clearRect(0, 0, c.width, c.height);
     g.save();
     g.scale(2.4, 2.4);
-    drawAvatar(g, s.avatar, 33, 78, { left: false, facing: 'front', step: 0 });
+    drawAvatar(g, s.avatar, 33, 78, { left: false, facing: 'front', step: 0, t: performance.now() / 1000, action: Math.floor(performance.now() / 4000) % 3 === 2 ? 'wave' : 'none' });
     g.restore();
   }
   function nextStep(): string {
@@ -1022,7 +1053,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar.' : 'Controls: click or tap to walk, WASD or arrows, E to use.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v1.1 · LM3Games</p>
+        <p class="muted small">${tx('disclaimer')} · v1.2 · LM3Games</p>
         <button class="btn" data-act="closeSettings">${tx('close')}</button>
       </div></div>`;
     }
