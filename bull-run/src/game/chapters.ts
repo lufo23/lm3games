@@ -107,6 +107,18 @@ export const CHAPTERS: Chapter[] = [
     reward: (s) => { if (!s.courses.includes('crypto')) s.courses.push('crypto'); },
   },
   {
+    title: { es: 'El lobo despierta', en: 'The wolf awakens' },
+    story: { es: 'Ya no eres un novato. Demuestra que puedes subir rápido.', en: 'You are no rookie anymore. Show you can climb fast.' },
+    goals: [
+      { text: { es: 'Llega al nivel 8', en: 'Reach level 8' }, progress: (s) => [s.level, 8] },
+      { text: { es: 'Asciende a Senior en tu trabajo', en: 'Get promoted to Senior' }, progress: (s) => [s.jobRank ?? 0, 2] },
+      { text: { es: 'Ten 30 contactos', en: 'Have 30 contacts' }, progress: (s) => [s.contacts, 30] },
+    ],
+    rewardCash: 3000,
+    rewardText: { es: '$3.000 y un gato de regalo', en: '$3,000 and a free cat' },
+    reward: (s) => { if (!s.owned.includes('cat')) s.owned.push('cat'); },
+  },
+  {
     title: { es: 'La gran casa', en: 'The big house' },
     story: { es: 'Tu esfuerzo se nota. Vive como siempre soñaste.', en: 'Your effort shows. Live like you always dreamed.' },
     goals: [
@@ -116,6 +128,17 @@ export const CHAPTERS: Chapter[] = [
     ],
     rewardCash: 5000,
     rewardText: { es: '$5.000', en: '$5,000' },
+  },
+  {
+    title: { es: 'Vida de lujo', en: 'Luxury life' },
+    story: { es: 'Todos hablan de ti. Es hora de vivir como un verdadero lobo.', en: 'Everyone talks about you. Time to live like a true wolf.' },
+    goals: [
+      { text: { es: 'Patrimonio de $400.000', en: '$400,000 net worth' }, progress: (_s, w) => [Math.floor(w), 400000] },
+      { text: { es: 'Compra 2 lujos', en: 'Buy 2 luxuries' }, progress: (s) => [s.luxury.length, 2] },
+      { text: { es: 'Llega a 15 de fama', en: 'Reach 15 fame' }, progress: (s) => [Math.floor(s.fame), 15] },
+    ],
+    rewardCash: 20000,
+    rewardText: { es: '$20.000', en: '$20,000' },
   },
   {
     title: { es: 'Millonario', en: 'Millionaire' },

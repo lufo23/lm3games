@@ -19,6 +19,8 @@ export interface LifeEvent {
   once?: boolean;
   when?: (s: GameState) => boolean;
   options: EventOption[];
+  /** De noche salen a las 21:00; si no, en la mañana. */
+  time?: 'day' | 'night';
 }
 
 const add = (s: GameState, k: 'hunger' | 'energy' | 'fun', v: number) => {
@@ -26,6 +28,53 @@ const add = (s: GameState, k: 'hunger' | 'energy' | 'fun', v: number) => {
 };
 
 export const EVENTS: LifeEvent[] = [
+  {
+    id: 'wallet', time: 'day',
+    title: { es: 'Una billetera en la calle', en: 'A wallet on the street' },
+    text: { es: 'Camino a casa encuentras una billetera con $60 y la tarjeta de un empresario.', en: 'On the way home you find a wallet with $60 and a businessman’s card.' },
+    options: [
+      { label: { es: 'Devolverla', en: 'Return it' }, run: (s) => { s.contacts += 3; s.fame += 2; return { es: 'El empresario te lo agradeció muchísimo y te dio su número: +3 contactos, +fama.', en: 'The businessman was very grateful and gave you his number: +3 contacts, +fame.' }; } },
+      { label: { es: 'Quedarte los $60', en: 'Keep the $60' }, run: (s) => { s.cash += 60; s.suspicion = Math.min(100, s.suspicion + 5); add(s, 'fun', -5); return { es: '+$60… pero no te sientes muy bien.', en: '+$60… but you do not feel great.' }; } },
+    ],
+  },
+  {
+    id: 'neighbor', time: 'night',
+    title: { es: 'Fiesta del vecino', en: "Neighbor's party" },
+    text: { es: 'Son las 9 de la noche y el vecino tiene la música a todo volumen.', en: "It's 9 pm and your neighbor's music is blasting." },
+    options: [
+      { label: { es: 'Unirte a la fiesta', en: 'Join the party' }, run: (s) => { add(s, 'fun', 20); add(s, 'energy', -15); s.contacts += 2; return { es: '¡Terminaste bailando con todo el edificio! +2 contactos.', en: 'You ended up dancing with the whole building! +2 contacts.' }; } },
+      { label: { es: 'Pedir que baje el volumen', en: 'Ask to turn it down' }, run: (s) => { add(s, 'fun', -3); return { es: 'Bajó la música, refunfuñando.', en: 'The music went down, with some grumbling.' }; } },
+      { label: { es: 'Ponerte audífonos', en: 'Put on headphones' }, run: () => ({ es: 'Santo remedio.', en: 'Problem solved.' }) },
+    ],
+  },
+  {
+    id: 'midnight_snack', time: 'night',
+    title: { es: 'Antojo de medianoche', en: 'Midnight craving' },
+    text: { es: 'Te dio un hambre terrible. El delivery de hamburguesas sigue abierto…', en: 'You are starving. The burger delivery is still open…' },
+    options: [
+      { label: { es: 'Pedir hamburguesa ($8)', en: 'Order a burger ($8)' }, cost: 8, run: (s) => { s.cash -= 8; s.needs.hunger = Math.min(100, s.needs.hunger + 30); add(s, 'fun', 10); return { es: '¡Deliciosa! Valió cada centavo.', en: 'Delicious! Worth every cent.' }; } },
+      { label: { es: 'Aguantar y dormir', en: 'Hold on and sleep' }, run: (s) => { add(s, 'fun', -4); return { es: 'Ahorraste $8. Tu estómago no está feliz.', en: 'You saved $8. Your stomach is not happy.' }; } },
+    ],
+  },
+  {
+    id: 'insomnia', time: 'night',
+    title: { es: 'No puedes dormir', en: "You can't sleep" },
+    text: { es: 'Das vueltas en la cama pensando en tus inversiones.', en: 'You toss and turn thinking about your investments.' },
+    when: (s) => Object.keys(s.holdings).length > 0,
+    options: [
+      { label: { es: 'Revisar la bolsa en el celular', en: 'Check stocks on your phone' }, run: (s) => { add(s, 'energy', -10); add(s, 'fun', -5); return { es: 'Nada cambió de noche, solo perdiste sueño. Lección: invierte y descansa.', en: 'Nothing changed overnight, you only lost sleep. Lesson: invest and rest.' }; } },
+      { label: { es: 'Meditar 10 minutos', en: 'Meditate for 10 minutes' }, run: (s) => { add(s, 'fun', 8); s.wellbeing = Math.min(100, s.wellbeing + 2); return { es: 'Te relajaste y dormiste como bebé.', en: 'You relaxed and slept like a baby.' }; } },
+    ],
+  },
+  {
+    id: 'stars', time: 'night',
+    title: { es: 'Noche estrellada', en: 'Starry night' },
+    text: { es: 'El cielo está precioso. Diego te escribe: "¿Subimos a la azotea a conversar?"', en: 'The sky is beautiful. Diego texts: "Want to go up to the rooftop to talk?"' },
+    options: [
+      { label: { es: 'Subir', en: 'Go up' }, run: (s) => { add(s, 'fun', 15); add(s, 'energy', -5); return { es: 'Hablaron de sueños y planes. Te sientes con ganas de todo.', en: 'You talked about dreams and plans. You feel motivated.' }; } },
+      { label: { es: 'Mejor duermo', en: 'I will sleep' }, run: () => ({ es: 'Mañana será otro día.', en: 'Tomorrow is another day.' }) },
+    ],
+  },
   {
     id: 'visit',
     title: { es: '¡Visita!', en: 'A visit!' },

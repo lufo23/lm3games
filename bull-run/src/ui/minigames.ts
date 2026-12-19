@@ -48,7 +48,18 @@ export interface MiniGame {
   mult: number;
   now: number;
   lang: Lang;
+  /** 0 fácil, 1 normal, 2 difícil. */
+  diff: number;
+  combo: number;
+  bestCombo: number;
 }
+
+/** Dificultad: tiempo y pago máximo. */
+export const DIFFS = [
+  { name: ['Fácil', 'Easy'], time: 1.3, max: 1.2 },
+  { name: ['Normal', 'Normal'], time: 1, max: 1.5 },
+  { name: ['Difícil', 'Hard'], time: 0.75, max: 1.8 },
+] as const;
 
 interface Def {
   title: [string, string];
@@ -337,7 +348,7 @@ export function newMiniGame(kind: MiniKind, lang: Lang = 'es'): MiniGame {
   const d = DEFS[kind];
   return {
     kind, phase: 'intro', t0: 0, dur: d.dur, goal: d.goal, correct: 0, wrong: 0, answer: '', options: [], ask: '',
-    showUntil: 0, hidden: '', flash: null, mult: 1, now: 0, lang,
+    showUntil: 0, hidden: '', flash: null, mult: 1, now: 0, lang, diff: 1, combo: 0, bestCombo: 0,
   };
 }
 
@@ -348,8 +359,10 @@ function newRound(g: MiniGame) {
 }
 
 function finish(g: MiniGame) {
-  const score = Math.max(0, Math.min(1, (g.correct - 0.5 * g.wrong) / g.goal));
-  g.mult = Math.round((0.6 + 0.9 * score) * 100) / 100;
+  // Cada combo de 5 seguidos vale un acierto extra.
+  const score = Math.max(0, Math.min(1, (g.correct + Math.floor(g.bestCombo / 5) - 0.5 * g.wrong) / g.goal));
+  const max = DIFFS[g.diff]?.max ?? 1.5;
+  g.mult = Math.round((0.6 + (max - 0.6) * score) * 100) / 100;
   g.phase = 'done';
 }
 
@@ -365,6 +378,7 @@ export function miniTick(g: MiniGame, now: number): boolean {
 
 export function miniClick(g: MiniGame, arg: string, now: number) {
   g.now = now;
+  if (arg.startsWith('diff')) { g.diff = Number(arg.slice(4)) || 0; g.dur = Math.round(DEFS[g.kind].dur * DIFFS[g.diff].time); return; }
   if (arg === 'start') {
     g.phase = 'play';
     g.t0 = now;
@@ -374,14 +388,14 @@ export function miniClick(g: MiniGame, arg: string, now: number) {
   if (g.phase !== 'play') return;
   if (now < g.showUntil) return;
   const ok = arg === g.answer;
-  if (ok) g.correct++;
-  else g.wrong++;
+  if (ok) { g.correct++; g.combo++; g.bestCombo = Math.max(g.bestCombo, g.combo); }
+  else { g.wrong++; g.combo = 0; }
   g.flash = { ok, until: now + 350 };
   if (g.correct >= g.goal) finish(g);
   else newRound(g);
 }
 
-export function gameView(g: MiniGame, L: Lang, basePay: number, purpose: 'work' | 'speech' = 'work'): string {
+export function gameView(g: MiniGame, L: Lang, basePay: number, purpose: 'work' | 'speech' = 'work', best = 0): string {
   const speech = purpose === 'speech';
   const es = L === 'es';
   g.lang = L;
@@ -390,9 +404,11 @@ export function gameView(g: MiniGame, L: Lang, basePay: number, purpose: 'work' 
   const title = d.title[es ? 0 : 1];
   let body = '';
   if (g.phase === 'intro') {
-    const secs = Math.round(d.dur / 1000);
-    body = `<p>${d.intro[es ? 0 : 1]} ${es ? `Tienes ${secs} segundos para ${g.goal} aciertos. Equivocarte resta.` : `You have ${secs} seconds for ${g.goal} hits. Mistakes count against you.`}</p>
-      ${speech ? '' : `<p class="muted small">${es ? `Pago del turno: de ${m(basePay * 0.6)} a ${m(basePay * 1.5)}.` : `Shift pay: ${m(basePay * 0.6)} to ${m(basePay * 1.5)}.`}</p>`}
+    const secs = Math.round(g.dur / 1000);
+    const max = DIFFS[g.diff].max;
+    body = `<p>${d.intro[es ? 0 : 1]} ${es ? `Tienes ${secs} segundos para ${g.goal} aciertos. Equivocarte resta. 5 seguidos = combo y vale un acierto extra.` : `You have ${secs} seconds for ${g.goal} hits. Mistakes count against you. 5 in a row = combo, worth an extra hit.`}</p>
+      <div class="diffs">${DIFFS.map((x, i) => `<button class="btn sm ${g.diff === i ? '' : 'ghost'}" data-act="mini" data-arg="diff${i}">${x.name[es ? 0 : 1]}<small>${Math.round(x.max * 100)}%</small></button>`).join('')}</div>
+      ${speech ? '' : `<p class="muted small">${es ? `Pago del turno: de ${m(basePay * 0.6)} a ${m(basePay * max)}.` : `Shift pay: ${m(basePay * 0.6)} to ${m(basePay * max)}.`}${best ? ` · 🏅 ${es ? 'Tu récord' : 'Your record'}: ${Math.round(best * 100)}%` : ''}</p>`}
       <div class="btns"><button class="btn" data-act="mini" data-arg="start">${es ? 'Empezar' : 'Start'}</button>
       <button class="btn ghost" data-act="miniEnd" data-arg="cancel">${es ? 'Volver' : 'Back'}</button></div>`;
   } else if (g.phase === 'play') {
@@ -401,7 +417,7 @@ export function gameView(g: MiniGame, L: Lang, basePay: number, purpose: 'work' 
     const showing = g.now < g.showUntil;
     const top = `<div class="mgtop"><span>⏱ ${left.toFixed(0)} s</span><span>✔ ${g.correct}/${g.goal}</span><span class="neg">✘ ${g.wrong}</span></div>
       <div class="bar"><i style="width:${((left * 1000) / g.dur * 100).toFixed(0)}%"></i></div>`;
-    const ask = `<div class="mgask ${flash}">${showing ? g.hidden : g.ask}</div>`;
+    const ask = `<div class="mgask ${flash}">${showing ? g.hidden : g.ask}${g.combo >= 3 ? `<span class="combo c${Math.min(3, Math.floor(g.combo / 3))}">🔥 Combo x${g.combo}</span>` : ''}</div>`;
     const btns = d.layout === 'houses'
       ? `<div class="houses">${g.options.map((o) => `<button class="house" data-act="mini" data-arg="${esc(o.id)}"><span>${o.label}</span></button>`).join('')}</div>`
       : `<div class="coins ${d.layout}">${g.options.map((o) => `<button class="btn coin" ${o.style ? `style="${o.style}"` : ''} data-act="mini" data-arg="${esc(o.id)}" ${showing ? 'disabled' : ''}>${o.label}</button>`).join('')}</div>`;
@@ -417,8 +433,10 @@ export function gameView(g: MiniGame, L: Lang, basePay: number, purpose: 'work' 
         <button class="btn" data-act="miniEnd" data-arg="go">${es ? 'Volver a la oficina' : 'Back to the office'}</button>`;
       return `<div class="overlay"><div class="modal minigame" role="dialog" aria-modal="true"><div class="eyebrow">${es ? 'Tu firma' : 'Your firm'}</div><h2>${title}</h2>${body}</div></div>`;
     }
+    const rec = g.mult > best && best > 0;
     body = `<h3>${good}</h3>
-      <p>${es ? `Aciertos: ${g.correct} · Errores: ${g.wrong}` : `Right: ${g.correct} · Wrong: ${g.wrong}`}</p>
+      ${rec ? `<p class="newrec">🏅 ${es ? '¡Nuevo récord!' : 'New record!'}</p>` : ''}
+      <p>${es ? `Aciertos: ${g.correct} · Errores: ${g.wrong} · Mejor combo: ${g.bestCombo}` : `Right: ${g.correct} · Wrong: ${g.wrong} · Best combo: ${g.bestCombo}`}</p>
       <p class="big">${pct}% → ${m(basePay * g.mult)}</p>
       <p class="muted small">${es ? 'Lo cobras al terminar el turno. Ahora pasan las 8 horas.' : 'You get it when the shift ends. Now the 8 hours go by.'}</p>
       <button class="btn" data-act="miniEnd" data-arg="go">${es ? 'Ir al turno' : 'Go to the shift'}</button>`;

@@ -3,6 +3,7 @@
 
 import { addXp, levelPayBonus } from './progress';
 import { addCareer, billsTotal, petUpkeep, rankBonus, RANKS } from './career';
+import { CHATS, pickStory } from './life';
 import { checkAlerts, closeCandle, loanInterest, matureTerms, maybeOfferIpo, maybeOfferTrade, resolveIpos, termsValue } from './invest';
 import { dailySuspicion, getCaught, luxuryUpkeep, payFirm } from './wallst';
 import {
@@ -158,8 +159,8 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
   }
   for (const d of STOCKS) s.stocks[d.id].intraday = [s.stocks[d.id].price];
   addNews(s, 'life', 'neutral', {
-    es: 'Empiezas con $0 y un trabajo de repartidor. Sal por la puerta para ir a trabajar.',
-    en: 'You start with $0 and a delivery job. Head out the door to go to work.',
+    es: 'Empiezas desde abajo, en casa de tus papás. Sal por la puerta para ir a trabajar.',
+    en: "You start from the bottom, at your parents' place. Head out the door to go to work.",
   });
   return s;
 }
@@ -265,7 +266,7 @@ export function groupOf(d: StockDef): AssetGroup {
 export function groupOpen(s: GameState, g: AssetGroup): boolean {
   const def = GROUPS.find((x) => x.id === g)!;
   if (def.course && !s.courses.includes(def.course)) return false;
-  return s.unlocked.includes(g) || netWorth(s) >= def.worth;
+  return s.unlocked.includes(g) || def.worth <= 0 || netWorth(s) >= def.worth;
 }
 
 /** Revisa si se desbloqueó un grupo nuevo (queda desbloqueado para siempre). */
@@ -363,6 +364,16 @@ export function tick(s: GameState) {
   checkMission(s, false);
   // Viernes 20:00: día de pago (si no se pagó ya al terminar el turno).
   if (weekday(s) === 4 && clockMinutes(s) === 20 * 60 && s.lastPayWeek !== weekNo(Math.floor(s.day)) && !(s.activity?.kind === 'work')) endOfWeek(s);
+  // Eventos de noche (21:00).
+  if (clockMinutes(s) === 21 * 60 && !s.event && !s.crisis && s.day >= 2 && rand(s) < 0.3 && (!s.activity || s.activity.kind === 'pc' || s.activity.kind === 'tv' || s.activity.kind === 'game')) {
+    const pool = LIFE_EVENTS.filter((e) => e.time === 'night' && (!e.once || !s.seenEvents.includes(e.id)) && (!e.when || e.when(s)));
+    if (pool.length) {
+      const e = pick(s, pool);
+      s.event = e.id;
+      if (e.once) s.seenEvents.push(e.id);
+      s.autopilot = false;
+    }
+  }
   if (s.tick % 6 === 0) {
     checkUnlocks(s);
     checkChapter(s);
@@ -494,7 +505,7 @@ function endOfDay(s: GameState) {
   }
   // Decisiones de la vida real.
   if (!s.event && day >= 1 && rand(s) < 0.3) {
-    const pool = LIFE_EVENTS.filter((e) => (!e.once || !s.seenEvents.includes(e.id)) && (!e.when || e.when(s)));
+    const pool = LIFE_EVENTS.filter((e) => e.time !== 'night' && (!e.once || !s.seenEvents.includes(e.id)) && (!e.when || e.when(s)));
     if (pool.length) {
       const e = pick(s, pool);
       s.event = e.id;
@@ -1125,7 +1136,7 @@ function finishShift(s: GameState) {
 export function startWork(s: GameState, mult: number): Result {
   const r = canStartWork(s);
   if (!r.ok) return r;
-  s.workMult = Math.max(0.6, Math.min(1.5, mult));
+  s.workMult = Math.max(0.6, Math.min(1.8, mult));
   return startActivity(s, 'work');
 }
 
@@ -1169,8 +1180,9 @@ function dailyPhone(s: GameState, day: number) {
     { es: '¿Salimos este finde? Fútbol o cine, tú dices ⚽🎬', en: 'Going out this weekend? Football or movies, your call ⚽🎬' },
     { es: 'Habrá feria de emprendedores el sábado, ¡vamos! Puedes hacer contactos 🤝', en: "There's an entrepreneurs fair on Saturday, let's go! Good for contacts 🤝" },
   ])));
-  if (s.courses.includes('finance')) gens.push(() => {
-    const d = pick(s, STOCKS.filter((x) => groupOpen(s, groupOf(x))));
+  const rumorable = STOCKS.filter((x) => groupOpen(s, groupOf(x)));
+  if (s.courses.includes('finance') && rumorable.length) gens.push(() => {
+    const d = pick(s, rumorable);
     const truth = rand(s) < rumorTruthChance(s);
     if (truth) pushImpact(s, d.id, 0.12, TICKS_PER_DAY * 2);
     sendMsg(s, 'friend', { es: `Oye, dicen que ${d.name.es} va a subir fuerte estos días 👀 No sé si es verdad…`, en: `Hey, they say ${d.name.en} will rise a lot these days 👀 Not sure if it's true…` });
@@ -1190,6 +1202,14 @@ function dailyPhone(s: GameState, day: number) {
   if (better && s.contacts >= 4) gens.push(() => sendMsg(s, 'friend',
     { es: `¡Te recomendé para ${better.name.es}! Pagan $${better.pay} por semana y no te piden el curso. ¿Te animas?`, en: `I recommended you for ${better.name.en}! It pays $${better.pay} a week, no course needed. Interested?` },
     { kind: 'job', arg: better.id, amount: better.pay, until: day + 2 }));
+  const recent = new Set(s.phone.slice(0, 25).map((x) => x.chat).filter(Boolean));
+  const chats = CHATS.filter((c) => !recent.has(c.id) && (!c.when || c.when(s)));
+  if (chats.length && rand(s) < 0.45) {
+    const c = pick(s, chats);
+    sendMsg(s, c.from, c.text);
+    s.phone[0].chat = c.id;
+    return;
+  }
   if (rand(s) < 0.55) pick(s, gens)();
 }
 
@@ -1314,7 +1334,8 @@ export function canGoOut(s: GameState, id: string): Result {
   if (s.activity && s.activity.kind !== 'pc') return { ok: false, reason: { es: 'Ya estás haciendo algo.', en: 'You are busy.' } };
   if (!isWeekend(Math.floor(s.day))) return { ok: false, reason: { es: 'Las salidas y cachuelos son el fin de semana.', en: 'Outings and side gigs are on weekends.' } };
   const now = clockMinutes(s);
-  if (now < 8 * 60 || now > 20 * 60) return { ok: false, reason: { es: 'Solo puedes salir entre 8:00 y 20:00.', en: 'You can only go out between 8:00 and 20:00.' } };
+  if (o.night && (now < 18 * 60 || now > 23 * 60)) return { ok: false, reason: { es: 'Es una salida de noche: de 18:00 a 23:00.', en: 'Night outing: 18:00 to 23:00.' } };
+  if (!o.night && (now < 8 * 60 || now > 18 * 60)) return { ok: false, reason: { es: 'Es una salida de día: de 8:00 a 18:00.', en: 'Day outing: 8:00 to 18:00.' } };
   if (s.today.outings + s.today.gigs >= OUTINGS_PER_DAY) return { ok: false, reason: { es: 'Ya saliste 2 veces hoy. Descansa.', en: 'You went out twice today. Rest.' } };
   if (o.energy && s.needs.energy + o.energy < 5) return { ok: false, reason: { es: 'Estás muy cansado para eso.', en: 'Too tired for that.' } };
   if (s.cash < o.cost) return { ok: false, reason: NO_CASH };
@@ -1356,6 +1377,18 @@ function finishOuting(s: GameState) {
   if (o.wellbeing && o.wellbeing > 0) bits.push('+bienestar');
   const bitsEn = bits.map((b) => b.replace('contactos', 'contacts').replace('contacto', 'contact').replace('ánimo', 'mood').replace('bienestar', 'wellbeing'));
   addNews(s, 'life', 'good', { es: `${o.name.es}: ${bits.join(', ') || 'listo'}`, en: `${o.name.en}: ${bitsEn.join(', ') || 'done'}` });
+  // Cada salida trae una pequeña historia.
+  const st = o.gig ? null : pickStory(o.id, rand(s));
+  if (st) {
+    if (st.cash) s.cash = Math.max(0, s.cash + st.cash);
+    if (st.contacts) s.contacts += st.contacts;
+    if (st.fun) n.fun = clampNeed(n.fun + st.fun);
+    const extra: string[] = [];
+    if (st.cash && st.cash > 0) extra.push(`+$${st.cash}`);
+    if (st.contacts) extra.push(`+${st.contacts} 🤝`);
+    if (st.fun) extra.push('+😊');
+    notify(s, { kind: 'good', title: o.name, text: { es: `${st.text.es} ${extra.join(' ')}`.trim(), en: `${st.text.en} ${extra.join(' ')}`.trim() } });
+  }
 }
 
 // ---------- Noticias grandes del mercado ----------

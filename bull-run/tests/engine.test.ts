@@ -110,7 +110,7 @@ describe('motor de Bull Run', () => {
     const k0 = s.contacts;
     expect(goOut(s, 'cinema').ok).toBe(true);
     while (s.activity) tick(s);
-    expect(s.contacts).toBe(k0 + 1);
+    expect(s.contacts).toBeGreaterThanOrEqual(k0 + 1); // +1 de la salida (la historia puede dar más)
     expect(goOut(s, 'park').ok).toBe(false); // máximo 2 por día
   });
 

@@ -97,6 +97,9 @@ export interface PhoneMsg {
   day: number;
   read: boolean;
   offer?: PhoneOffer;
+  /** Chat con respuestas (id de CHATS) y la respuesta elegida. */
+  chat?: string;
+  answered?: number;
 }
 
 export interface Needs {

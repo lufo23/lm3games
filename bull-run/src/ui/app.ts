@@ -18,6 +18,7 @@ import { LOAN_WEEKLY, TERM_DAYS, TERM_RATE, breakTerm, candlesOf, finishTrade, i
 import { openCase, streakReward, viewTier, VIEW_NAMES, xpNeeded, type CaseReward } from '../game/progress';
 import { REGIONS, REGION_BY_ID, regionOf } from '../game/regions';
 import { CLOTHES, CLOTH_BY_ID, CLOTH_SLOTS, OUTFIT_SETS, activeSets, effectText, outfitEffect } from '../game/clothes';
+import { CHAT_BY_ID, answerChat, worthSeries } from '../game/life';
 import { HOME_ITEMS, ORIGINS, RANKS, RANK_BONUS, applyOrigin, billsOf, buyHomeItem, interviewBlocked, interviewDone, needsInterview, pickQuestions, rankProgress, type InterviewQ } from '../game/career';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
 import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
@@ -30,8 +31,8 @@ import { esc, money, pct, sparkline } from './format';
 import { t, type Key } from './i18n';
 import { createScene, type ObjId } from './scene';
 
-type Tab = 'desk' | 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'firm' | 'lux' | 'expenses' | 'shop' | 'clothes';
-const TABS: Tab[] = ['desk', 'home', 'market', 'portfolio', 'bank', 'work', 'firm', 'lux', 'expenses', 'shop', 'clothes'];
+type Tab = 'desk' | 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'firm' | 'lux' | 'expenses' | 'shop' | 'clothes' | 'trophies';
+const TABS: Tab[] = ['desk', 'home', 'market', 'portfolio', 'bank', 'work', 'firm', 'lux', 'expenses', 'shop', 'clothes', 'trophies'];
 
 /** Segundos reales por tick (10 minutos del juego) en velocidad x1. */
 const REAL_SEC_PER_TICK = 2.1;
@@ -39,6 +40,7 @@ const REAL_SEC_PER_TICK = 2.1;
 const FAST_TICKS_PER_SEC = 40;
 
 const ICONS: Record<Tab, string> = {
+  trophies: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 21h8M9 18h6"/>',
   desk: '<path d="M3 5h18v11H3zM8 20h8M12 16v4"/>',
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   market: '<path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/>',
@@ -74,6 +76,7 @@ interface UI {
   menu: ObjId | null;
   nameDraft: string;
   originDraft: string;
+  sumRange: 'week' | 'month' | 'all';
   tryOn: string | null;
   interview: { id: string; qs: InterviewQ[]; i: number; good: number; picked: number | null } | null;
   game: MiniGame | null;
@@ -112,7 +115,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, originDraft: 'street', tryOn: null, interview: null, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], caseOpen: null, streakShow: null, gameFor: 'work', epic: null, zoom: 30, trade: null, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
+  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, originDraft: 'street', sumRange: 'month', tryOn: null, interview: null, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], caseOpen: null, streakShow: null, gameFor: 'work', epic: null, zoom: 30, trade: null, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
@@ -372,6 +375,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'ivQuit': ui.interview = null; break;
       case 'promoOk': s.promo = null; break;
       case 'homeItem': { const r = buyHomeItem(s, arg, priceMult(s)); if (r.ok) sfx('coin'); return run(r); }
+      case 'sumRange': ui.sumRange = (arg as UI['sumRange']) || 'month'; break;
+      case 'chat': { const [id, i] = arg.split(':').map(Number); if (answerChat(s, id, i)) sfx('msg'); else return run({ ok: false, reason: { es: 'No te alcanza el efectivo.', en: 'Not enough cash.' } }); break; }
       case 'tryOn': ui.tryOn = ui.tryOn === arg ? null : arg; break;
       case 'origin': if (creating()) ui.originDraft = arg; break;
       case 'furn': return run(buyFurniture(s, arg as FurnitureSlot));
@@ -475,7 +480,9 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'mini': {
         if (!ui.game) break;
         const c0 = ui.game.correct, w0 = ui.game.wrong;
+        const cb = ui.game.combo;
         miniClick(ui.game, arg, performance.now());
+        if (ui.game.combo > cb && ui.game.combo % 5 === 0) sfx('cash');
         if (ui.game.correct > c0) sfx('good');
         else if (ui.game.wrong > w0) sfx('bad');
         else sfx('click');
@@ -485,6 +492,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'miniEnd': {
         const g = ui.game;
         ui.game = null;
+        if (g && arg === 'go') { meta.miniBest = { ...(meta.miniBest ?? {}), [g.kind]: Math.max(meta.miniBest?.[g.kind] ?? 0, g.mult) }; saveMeta(meta); }
         if (g && arg === 'go' && ui.gameFor === 'speech') { ui.gameFor = 'work'; const r = giveSpeech(s, g.mult); if (r.ok && g.mult >= 1.2) sfx('crowd'); return run(r); }
         ui.gameFor = 'work';
         if (g && arg === 'go') return run(startWork(s, g.mult));
@@ -1177,6 +1185,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     firm: { name: ['Mi firma', 'My firm'], desc: ['Corredores que ganan dinero por ti', 'Brokers who make money for you'] },
     lux: { name: ['Lujos', 'Luxury'], desc: ['Autos, yates, fiestas y fama', 'Cars, yachts, parties and fame'] },
     clothes: { name: ['Ropa', 'Clothes'], desc: ['Prendas que te dan bonos', 'Clothes that give bonuses'] },
+    trophies: { name: ['Trofeos', 'Trophies'], desc: ['Tus logros, capítulos y récords', 'Your achievements, chapters and records'] },
   };
   const appName = (k: Tab) => (k === 'desk' ? 'BullOS' : APP_INFO[k].name[es() ? 0 : 1]);
 
@@ -1218,7 +1227,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   }
 
   function notesView() {
-    if (!ui.notes.length) return '';
+    if (!ui.notes.length || !inGame()) return '';
     return `<div class="notes" role="status" aria-live="polite">${ui.notes.map((n) => `<button id="nt${n.id}" class="note ${n.kind}" data-act="note" data-n="${n.id}">${esc(n.text)}</button>`).join('')}</div>`;
   }
 
@@ -1241,8 +1250,18 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
           : `<button class="btn sm" data-act="offer" data-n="${msg.id}">${label}</button><span class="muted small">${o.until === today ? (es() ? 'Solo hoy' : 'Today only') : (es() ? `Hasta el día ${o.until + 1}` : `Until day ${o.until + 1}`)}</span>`;
       }
       return `<li class="${msg.read ? '' : 'new'}"><span class="ava">${w[0]}</span><div><div class="row between"><b>${w[es() ? 1 : 2]}</b><span class="muted small">${tx('day')} ${msg.day + 1}</span></div>
-        <p>${esc(msg.text[L()])}</p>${offer ? `<div class="btns">${offer}</div>` : ''}</div></li>`;
+        <p>${esc(msg.text[L()])}</p>${offer ? `<div class="btns">${offer}</div>` : ''}${chatBox(msg)}</div></li>`;
     }).join('')}</ul>` : `<p class="muted pad">${es() ? 'No tienes mensajes todavía.' : 'No messages yet.'}</p>`;
+  }
+
+  function chatBox(msg: (typeof s.phone)[number]) {
+    const c = msg.chat ? CHAT_BY_ID[msg.chat] : null;
+    if (!c) return '';
+    if (msg.answered != null) {
+      const ch = c.choices[msg.answered];
+      return `<div class="chat"><p class="me">${esc(ch.label[L()])}</p><p class="them">${esc(ch.reply[L()])}</p></div>`;
+    }
+    return `<div class="chat"><div class="replies">${c.choices.map((ch, i) => `<button class="btn sm ghost" data-act="chat" data-arg="${msg.id}:${i}" ${ch.cash && s.cash + ch.cash < 0 ? 'disabled' : ''}>${esc(ch.label[L()])}</button>`).join('')}</div></div>`;
   }
 
   function phoneBank() {
@@ -1302,6 +1321,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'clothes': return clothesView();
       case 'firm': return firmView();
       case 'lux': return luxView();
+      case 'trophies': return trophyView();
     }
   }
 
@@ -1458,8 +1478,15 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     const whenEn = daysToPay === 0 ? 'today' : `in ${daysToPay} ${daysToPay === 1 ? 'day' : 'days'}`;
     return `<section class="grid">
       <div class="card wide">
-        <h2>${tx('netWorth')}</h2>
-        <div class="chart">${sparkline(s.netHistory.length > 1 ? s.netHistory : [0, 0], 600, 140, { fill: true })}</div>
+        <div class="row between"><h2>${tx('netWorth')}</h2>
+          <span class="btns seg">${([['week', es() ? 'Semana' : 'Week'], ['month', es() ? 'Mes' : 'Month'], ['all', es() ? 'Todo (por semana)' : 'All (weekly)']] as const).map(([k, l]) => `<button class="btn sm ${ui.sumRange === k ? '' : 'ghost'}" data-act="sumRange" data-arg="${k}">${l}</button>`).join('')}</span></div>
+        ${(() => {
+          const ser = worthSeries(s, ui.sumRange);
+          const v = ser.length > 1 ? ser : [ser[0] ?? 0, nw];
+          const d = v[v.length - 1] - v[0];
+          return `<p class="small">${es() ? 'En este periodo' : 'This period'}: <b class="${d >= 0 ? 'pos' : 'neg'}">${d >= 0 ? '+' : '-'}${m(Math.abs(d), 0)}</b> <span class="muted">${v[0] ? `(${pct(d / Math.abs(v[0]), L())})` : ''}</span></p>
+            <div class="chart">${sparkline(v, 600, 140, { fill: true })}</div>`;
+        })()}
       </div>
       <div class="card">
         <h2>${tx('stage')}: ${esc(stage.name[L()])}</h2>
@@ -1846,7 +1873,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (s.won && !s.wonSeen) {
       const days = Math.floor(s.day) + 1;
       return out + `<div class="overlay"><div class="modal good winbox" role="dialog" aria-modal="true">
-        <div class="eyebrow">${es() ? 'Capítulo 8 completado' : 'Chapter 8 complete'}</div>
+        <div class="eyebrow">${es() ? `Capítulo ${CHAPTERS.length} completado` : `Chapter ${CHAPTERS.length} complete`}</div>
         <div class="trophy">🏆</div>
         <h2>${es() ? '¡Ganaste! Eres millonario' : 'You won! You are a millionaire'}</h2>
         <p>${es() ? `${esc(s.avatar.name)} empezó sin nada y llegó al millón en ${days} días.` : `${esc(s.avatar.name)} started with nothing and reached a million in ${days} days.`}</p>
@@ -1859,7 +1886,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         <button class="btn" data-act="wonOk">${es() ? 'Seguir jugando' : 'Keep playing'}</button>
       </div></div>`;
     }
-    if (ui.game) return out + gameView(ui.game, L(), shiftPay(s), ui.gameFor);
+    if (ui.game) return out + gameView(ui.game, L(), shiftPay(s), ui.gameFor, meta.miniBest?.[ui.game.kind] ?? 0);
     if (ui.interview) return out + interviewView();
     if (s.promo != null && !ui.modal) return out + promoView();
     if (ui.trade) return out + tradeView();
@@ -1901,6 +1928,32 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     }
     if (ui.settings) out += settingsView();
     return out;
+  }
+
+  function trophyView() {
+    const got = new Set(meta.achievements);
+    const shelf = (items: string[]) => `<div class="shelf"><div class="items">${items.join('')}</div><i class="plank"></i></div>`;
+    const cups = ACHIEVEMENTS.map((a) => `<span class="cup ${got.has(a.id) ? 'got' : ''}" title="${esc(a.name[L()])}: ${esc(a.desc[L()])}"><b>${got.has(a.id) ? '🏆' : '❔'}</b><small>${esc(got.has(a.id) ? a.name[L()] : a.desc[L()])}</small></span>`);
+    const rows: string[][] = [];
+    for (let i = 0; i < cups.length; i += 6) rows.push(cups.slice(i, i + 6));
+    const medals = CHAPTERS.map((c, i) => `<span class="cup ${i < s.chapter ? 'got' : ''}" title="${esc(c.title[L()])}"><b>${i < s.chapter ? '🥇' : '⚪'}</b><small>${i + 1}. ${esc(c.title[L()])}</small></span>`);
+    const miniNames: Record<string, [string, string]> = { delivery: ['Entregas', 'Deliveries'], memory: ['Recordar', 'Memory'], sort: ['Clasificar', 'Sorting'], traffic: ['Ruta en bici', 'Bike route'], cashier: ['Vuelto', 'Change'], scan: ['Pasar productos', 'Scanning'], file: ['Archivar', 'Filing'], email: ['Correos', 'Emails'], trend: ['Gráficos', 'Charts'], compare: ['Comparar', 'Compare'], calls: ['Llamadas', 'Calls'], floor: ['Piso de bolsa', 'Trading floor'] };
+    const recs = Object.entries(meta.miniBest ?? {}).filter(([k]) => miniNames[k]);
+    return `<section class="grid trophies">
+      <div class="card wide"><h2>🏆 ${es() ? 'Sala de trofeos' : 'Trophy room'}</h2>
+        <p class="muted small">${es() ? `Tienes ${meta.achievements.length} de ${ACHIEVEMENTS.length} logros. Se quedan aunque empieces de cero.` : `You have ${meta.achievements.length} of ${ACHIEVEMENTS.length} achievements. They stay even if you start over.`}</p>
+        ${rows.map(shelf).join('')}</div>
+      <div class="card wide"><h2>🥇 ${es() ? 'Capítulos' : 'Chapters'}</h2>${shelf(medals.slice(0, 5))}${shelf(medals.slice(5))}</div>
+      <div class="card"><h2>🏅 ${es() ? 'Récords de minijuegos' : 'Minigame records'}</h2>
+        ${recs.length ? recs.map(([k, v]) => `<div class="kv"><span>${miniNames[k][es() ? 0 : 1]}</span><b>${Math.round(v * 100)}%</b></div>`).join('') : `<p class="muted small">${es() ? 'Juega los minijuegos del trabajo para marcar récords.' : 'Play the work minigames to set records.'}</p>`}</div>
+      <div class="card"><h2>📊 ${es() ? 'Tus récords' : 'Your records'}</h2>
+        <div class="kv"><span>${es() ? 'Mejor patrimonio' : 'Best net worth'}</span><b>${m(meta.bestWorth, 0)}</b></div>
+        <div class="kv"><span>${es() ? 'Más días vividos' : 'Most days lived'}</span><b>${meta.bestDays}</b></div>
+        <div class="kv"><span>${es() ? 'Racha' : 'Streak'}</span><b>🔥 ${meta.streak ?? 0}</b></div>
+        <div class="kv"><span>${es() ? 'Maletines abiertos' : 'Briefcases opened'}</span><b>${s.stats.casesOpened}</b></div>
+        ${s.luxury.length ? `<div class="kv"><span>${es() ? 'Lujos' : 'Luxuries'}</span><b>${s.luxury.map((id) => LUX_BY_ID[id]?.icon ?? '').join(' ')}</b></div>` : ''}
+      </div>
+    </section>`;
   }
 
   function interviewView() {
@@ -1972,7 +2025,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar, Esc para el menú.' : 'Controls: click or tap to walk, WASD or arrows, E to use, Esc for the menu.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v1.9 · LM3Games</p>`;
+        <p class="muted small">${tx('disclaimer')} · v2.0 · LM3Games</p>`;
     }
     return `<div class="overlay"><div class="modal opts-modal" role="dialog" aria-modal="true">
         <h2>${tx('settings')}</h2>
@@ -2021,7 +2074,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
           ${b('panel', es() ? '⭐ Créditos' : '⭐ Credits', 'ghost', 'credits')}
         </div>
       </nav>
-      <p class="tfoot">LM3Games · v1.9</p>
+      <p class="tfoot">LM3Games · v2.0</p>
     </div>`;
   }
 
@@ -2051,7 +2104,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     } else if (ui.panel === 'how') {
       const sec = (icon: string, h: string, p: string) => `<div class="how"><span>${icon}</span><div><b>${h}</b><p>${p}</p></div></div>`;
       body = `<h2>${es() ? 'Cómo jugar' : 'How to play'}</h2>` + (es() ? [
-        sec('🎯', 'Tu meta', 'Empiezas sin nada y en casa de tus papás. Completa los 8 capítulos (arriba ves sus metas) hasta tener tu primer millón.'),
+        sec('🎯', 'Tu meta', 'Empiezas sin nada y en casa de tus papás. Completa los 10 capítulos (arriba ves sus metas) hasta tener tu primer millón.'),
         sec('🚶', 'Moverte', 'Toca o haz clic en el piso o en un mueble para ir. En PC también: WASD o flechas, E para usar, Esc para el menú.'),
         sec('🍔', 'Necesidades', 'Come en la cocina, duerme de noche, ve tele para el ánimo. Si tu salud llega a 0 terminas en el hospital.'),
         sec('💼', 'Trabajo', 'Sal por la puerta de lunes a viernes para tu turno. Con el minijuego ganas más. Estudia en el escritorio para mejores trabajos.'),
@@ -2059,7 +2112,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         sec('🏠', 'Casa y ropa', 'Mejora muebles, múdate y compra ropa en la PC. Cada cosa te da un beneficio.'),
         sec('⚠️', 'Cuidado', 'Si tu deuda pasa de $1.000 pierdes la partida. Tus logros se quedan.'),
       ] : [
-        sec('🎯', 'Your goal', 'You start with nothing at your parents\' place. Complete the 8 chapters (goals at the top) until you make your first million.'),
+        sec('🎯', 'Your goal', 'You start with nothing at your parents\' place. Complete the 10 chapters (goals at the top) until you make your first million.'),
         sec('🚶', 'Moving', 'Tap or click the floor or furniture to go there. On PC: WASD or arrows, E to use, Esc for the menu.'),
         sec('🍔', 'Needs', 'Eat in the kitchen, sleep at night, watch TV for mood. If health hits 0 you end up in hospital.'),
         sec('💼', 'Work', 'Go out the door Monday to Friday for your shift. The minigame pays more. Study at the desk for better jobs.'),
@@ -2121,5 +2174,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   // Para pruebas desde la consola.
   (window as unknown as { bullrun: () => GameState }).bullrun = () => s;
   (window as unknown as { bullrunMini: (k: MiniKind | null) => void }).bullrunMini = (k) => { ui.game = k ? newMiniGame(k, L()) : null; render(); };
+  (window as unknown as { __mini: () => MiniGame | null }).__mini = () => ui.game;
+  (window as unknown as { bullrunTick: (n: number) => void }).bullrunTick = (n) => { for (let i = 0; i < n; i++) tick(s); render(); };
   return () => s;
 }

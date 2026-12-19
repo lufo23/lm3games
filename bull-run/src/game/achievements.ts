@@ -28,6 +28,10 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'k1', name: { es: 'Mil dólares', en: 'A thousand' }, desc: { es: 'Patrimonio de $1.000', en: '$1,000 net worth' }, check: (_s, w) => w >= 1_000 },
   { id: 'k10', name: { es: 'Diez mil', en: 'Ten thousand' }, desc: { es: 'Patrimonio de $10.000', en: '$10,000 net worth' }, check: (_s, w) => w >= 10_000 },
   { id: 'k100', name: { es: 'Cien mil', en: 'A hundred grand' }, desc: { es: 'Patrimonio de $100.000', en: '$100,000 net worth' }, check: (_s, w) => w >= 100_000 },
+  { id: 'senior', name: { es: 'Senior', en: 'Senior' }, desc: { es: 'Asciende a Senior en un trabajo', en: 'Get promoted to Senior' }, check: (s) => (s.jobRank ?? 0) >= 2 },
+  { id: 'cat', name: { es: 'Amigo peludo', en: 'Furry friend' }, desc: { es: 'Adopta un gato', en: 'Adopt a cat' }, check: (s) => s.owned.includes('cat') },
+  { id: 'firm', name: { es: 'Jefe de jefes', en: 'Boss of bosses' }, desc: { es: 'Funda tu propia firma', en: 'Found your own firm' }, check: (s) => !!s.firm },
+  { id: 'lux', name: { es: 'Gustos caros', en: 'Expensive taste' }, desc: { es: 'Compra tu primer lujo', en: 'Buy your first luxury' }, check: (s) => s.luxury.length >= 1 },
   { id: 'million', name: { es: '¡Millonario!', en: 'Millionaire!' }, desc: { es: 'Patrimonio de $1.000.000', en: '$1,000,000 net worth' }, check: (_s, w) => w >= 1_000_000 },
 ];
 
@@ -38,6 +42,8 @@ export interface Meta {
   runs: number;
   /** Racha de días seguidos jugando (fecha local AAAA-MM-DD del último día). */
   streak: number;
+  /** Mejor resultado de cada minijuego (0,6 a 1,8). */
+  miniBest?: Record<string, number>;
   lastDay: string;
 }
 
