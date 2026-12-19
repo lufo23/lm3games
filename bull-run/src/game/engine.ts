@@ -80,6 +80,7 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     loans: [],
     seenEvents: [],
     autopilot: false,
+    autoUntil: 0,
     lastPayWeek: -1,
     fridge: 3,
     gameOver: false,
@@ -381,7 +382,7 @@ function endOfDay(s: GameState) {
   // Noticia grande del mercado sobre algo que tienes: ¿vendes o aguantas?
   const held = Object.keys(s.holdings);
   if (!s.event && !s.crisis && held.length && rand(s) < 0.12) startCrisis(s, pick(s, held));
-  if (s.event || s.crisis) s.autopilot = false;
+  if (s.event || s.crisis || day >= s.autoUntil) s.autopilot = false;
   // Misión nueva para el día que empieza.
   const pool = MISSIONS.filter((m) => !!m.weekend === isWeekend(day) && (!m.when || m.when(s)) && m.id !== s.mission?.id);
   s.mission = pool.length ? { id: pick(s, pool).id, done: false } : null;
@@ -414,7 +415,6 @@ export function weekday(s: GameState): number {
 }
 
 function endOfWeek(s: GameState) {
-  s.autopilot = false;
   const payDay = weekdayOf(Math.floor(s.day)) === 5 ? Math.floor(s.day) - 1 : Math.floor(s.day);
   s.lastPayWeek = weekNo(payDay);
   s.stats.paydays++;
@@ -935,9 +935,14 @@ function goBankrupt(s: GameState) {
 
 // ---------- Piloto automático ----------
 
-export function setAutopilot(s: GameState, on: boolean): Result {
+/** mode: 'day' = hasta mañana a las 7:00; 'week' = hasta el sábado a las 7:00. */
+export function setAutopilot(s: GameState, on: boolean, mode: 'day' | 'week' = 'day'): Result {
   if (on && (s.event || s.crisis)) return { ok: false, reason: { es: 'Primero decide qué hacer.', en: 'Decide what to do first.' } };
   s.autopilot = on;
+  const today = Math.floor(s.day);
+  let until = today + 1;
+  if (mode === 'week') while (weekdayOf(until) !== 5) until++;
+  s.autoUntil = until;
   if (on && s.activity?.kind === 'pc') s.activity = null;
   return ok;
 }

@@ -264,3 +264,14 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin:
 .achs li span { grid-row: span 2; }
 .achs li small { color: var(--muted); font-size: 11px; }
 .modal.gameover { border-color: var(--red); }
+
+/* v0.8: minijuegos por trabajo */
+.coins.grid2 { grid-template-columns: repeat(2, 1fr); }
+.coins.grid3 { grid-template-columns: repeat(3, 1fr); }
+.coins.list { grid-template-columns: 1fr; }
+.coins .coin { font-size: 16px; line-height: 1.25; }
+.mgask .items { display: flex; flex-direction: column; gap: 4px; font-size: 16px; margin-bottom: 6px; }
+.mgask .items b { font-size: 16px; color: var(--text); }
+.mgask .lanes { display: flex; justify-content: space-around; font-size: 34px; margin-bottom: 4px; }
+.mgchart { width: 100%; height: 90px; background: #0b0f14; border-radius: 8px; }
+.autos { display: flex; gap: 6px; }

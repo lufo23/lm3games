@@ -158,6 +158,8 @@ export interface GameState {
   seenEvents: string[];
   /** Piloto automático: come, duerme y trabaja solo hasta el día de pago. */
   autopilot: boolean;
+  /** Día (a las 7:00) en que se apaga el piloto. */
+  autoUntil: number;
   /** Semana del último pago (para no pagar dos veces). */
   lastPayWeek: number;
   /** Sobras en el refri (llenan muy poco). */

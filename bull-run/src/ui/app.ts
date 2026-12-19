@@ -7,7 +7,7 @@ import {
   PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
 } from '../game/data';
 import {
-  activityDef, buy, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
+  activityDef, buy, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
@@ -15,7 +15,7 @@ import { EVENT_BY_ID } from '../game/events';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
 import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
 import { setAudio, sfx, unlock } from './audio';
-import { gameView, miniForDay, newMiniGame, miniClick, miniTick, type MiniGame } from './minigames';
+import { gameView, miniForDay, newMiniGame, miniClick, miniTick, type MiniGame, type MiniKind } from './minigames';
 import { MISSION_BY_ID, OUTINGS, isWeekend } from '../game/weekend';
 import type { ActivityKind, ExpenseCat, FurnitureSlot, GameState, Notice, Speed } from '../game/types';
 import { drawAvatar } from './avatar';
@@ -27,7 +27,7 @@ type Tab = 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'expenses' | 'sho
 const TABS: Tab[] = ['home', 'market', 'portfolio', 'bank', 'work', 'expenses', 'shop'];
 
 /** Segundos reales por tick (10 minutos del juego) en velocidad x1. */
-const REAL_SEC_PER_TICK = 1.2;
+const REAL_SEC_PER_TICK = 2.1;
 /** Ticks por segundo mientras se adelanta el reloj (dormir, trabajar, estudiar). */
 const FAST_TICKS_PER_SEC = 40;
 
@@ -239,7 +239,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         ui.menu = null;
         const r = canStartWork(s);
         if (!r.ok) return run(r);
-        ui.game = newMiniGame(miniForDay(JOB_BY_ID[s.jobId].game ?? 'cashier', s.day));
+        ui.game = newMiniGame(miniForDay(s.jobId, s.day), L());
         break;
       }
       case 'workNormal': ui.menu = null; return run(startWork(s, 1));
@@ -262,7 +262,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'event': return run(resolveEvent(s, n));
       case 'crisis': return run(resolveCrisis(s, n));
       case 'out': ui.menu = null; return run(goOut(s, arg));
-      case 'auto': ui.menu = null; return run(setAutopilot(s, arg === 'on'));
+      case 'auto': ui.menu = null; return run(setAutopilot(s, arg !== 'off', arg === 'week' ? 'week' : 'day'));
       case 'do': {
         ui.menu = null;
         if (arg === 'pc') ui.tab = 'home';
@@ -455,8 +455,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
 </div>`;
     }
     const near = scene.nearby();
-    if (s.autopilot) return `<div class="hintbar"><span class="pill">${es() ? 'Piloto automático hasta el viernes' : 'Autopilot until Friday'}</span><button class="btn sm ghost" data-act="auto" data-arg="off">${es() ? 'Detener' : 'Stop'}</button></div>`;
-    return `<div class="hintbar">${s.tutorial < 0 ? `<button class="btn sm ghost auto" data-act="auto" data-arg="on" title="${es() ? 'Come, duerme y trabaja solo (cobra 80% del turno). Se detiene si pasa algo importante.' : 'Eats, sleeps and works by itself (80% shift pay). Stops if something important happens.'}">⏩ ${es() ? 'Piloto hasta el viernes' : 'Autopilot to Friday'}</button>` : ''}${near ? `<button class="btn use" data-act="interact">${es() ? 'Usar' : 'Use'}: ${OBJ_NAME[near][L()]} <kbd>E</kbd></button>` : `<span class="muted small">${es() ? 'Toca un mueble o camina con WASD / joystick' : 'Tap furniture or walk with WASD / joystick'}</span>`}</div>`;
+    if (s.autopilot) return `<div class="hintbar"><span class="pill">${es() ? `Piloto automático hasta ${weekdayOf(s.autoUntil) === 5 && s.autoUntil - Math.floor(s.day) > 1 ? 'el sábado' : 'mañana'}` : `Autopilot until ${weekdayOf(s.autoUntil) === 5 && s.autoUntil - Math.floor(s.day) > 1 ? 'Saturday' : 'tomorrow'}`}</span><button class="btn sm ghost" data-act="auto" data-arg="off">${es() ? 'Detener' : 'Stop'}</button></div>`;
+    return `<div class="hintbar">${s.tutorial < 0 ? `<span class="autos"><button class="btn sm ghost auto" data-act="auto" data-arg="day" title="${es() ? 'Come, duerme y trabaja solo hasta mañana (cobra 80% del turno).' : 'Eats, sleeps and works by itself until tomorrow (80% shift pay).'}">⏩ ${es() ? 'Saltar día' : 'Skip day'}</button><button class="btn sm ghost auto" data-act="auto" data-arg="week" title="${es() ? 'Piloto automático hasta el sábado. Se detiene si pasa algo importante.' : 'Autopilot until Saturday. Stops if something important happens.'}">⏭ ${es() ? 'Hasta el finde' : 'To the weekend'}</button></span>` : ''}${near ? `<button class="btn use" data-act="interact">${es() ? 'Usar' : 'Use'}: ${OBJ_NAME[near][L()]} <kbd>E</kbd></button>` : `<span class="muted small">${es() ? 'Toca un mueble o camina con WASD / joystick' : 'Tap furniture or walk with WASD / joystick'}</span>`}</div>`;
   }
 
   function outingsMenu() {
@@ -932,5 +932,6 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   requestAnimationFrame(frame);
   // Para pruebas desde la consola.
   (window as unknown as { bullrun: () => GameState }).bullrun = () => s;
+  (window as unknown as { bullrunMini: (k: MiniKind | null) => void }).bullrunMini = (k) => { ui.game = k ? newMiniGame(k, L()) : null; render(); };
   return () => s;
 }

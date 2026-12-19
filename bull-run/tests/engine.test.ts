@@ -72,7 +72,7 @@ describe('motor de Bull Run', () => {
     const s = newGame(21);
     s.cash = 30;
     s.event = null;
-    expect(setAutopilot(s, true).ok).toBe(true);
+    expect(setAutopilot(s, true, 'week').ok).toBe(true);
     let guard = 0;
     while (s.autopilot && guard++ < 144 * 8) {
       if (s.event) s.event = null, s.autopilot = true;
@@ -80,7 +80,7 @@ describe('motor de Bull Run', () => {
       tick(s);
     }
     expect(s.autopilot).toBe(false);
-    expect(weekday(s)).toBe(4); // viernes
+    expect(weekday(s)).toBe(5); // sábado en la mañana
     expect(s.shifts).toBe(3); // miércoles, jueves y viernes
     expect(s.lastWeek!.salary).toBe(Math.round(24 * 0.8) * 3);
     expect(s.stats.meals).toBeGreaterThanOrEqual(1);

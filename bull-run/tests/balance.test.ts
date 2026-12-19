@@ -9,7 +9,7 @@ it('con piloto automático se sobrevive 8 semanas sin bancarrota', () => {
     for (let i = 0; i < 144 * 56; i++) {
       if (s.event) s.event = null;
       if (s.crisis) s.crisis = null;
-      if (!s.autopilot) setAutopilot(s, true);
+      if (!s.autopilot) setAutopilot(s, true, 'week');
       tick(s);
       minHealth = Math.min(minHealth, s.needs.health);
     }
