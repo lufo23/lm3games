@@ -239,6 +239,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-act]');
     if (!el) return;
     const act = el.dataset.act!;
+    if ((ev as MouseEvent).detail > 0 && el instanceof HTMLButtonElement) el.blur();
     const arg = el.dataset.arg ?? '';
     const n = Number(el.dataset.n ?? 0);
     if (act === 'do' && arg === 'eat') sfx('eat');
@@ -298,6 +299,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'do': {
         ui.menu = null;
         if (arg === 'pc') ui.tab = 'home';
+        // Si el juego estaba en pausa, al empezar algo el tiempo vuelve a correr.
+        if (arg !== 'pc' && s.settings.speed === 0) s.settings.speed = s.settings.startSpeed || 1;
         return run(startActivity(s, arg as ActivityKind));
       }
       case 'interact': { const near = scene.nearby(); if (near) ui.menu = near; break; }
@@ -468,6 +471,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         ${needBar(es() ? 'Salud' : 'Health', s.needs.health, 'v')}
       </div>
       ${s.debt > 0 ? `<div class="debtline ${s.debt > 500 ? 'warn' : ''}">${es() ? 'Deuda' : 'Debt'}: ${m(s.debt, 0)} / ${m(1000, 0)}</div>` : ''}
+      ${s.settings.speed === 0 && !(s.activity && s.activity.kind !== 'pc') ? `<button class="pausetag" data-act="speed" data-arg="1">❚❚ ${es() ? 'En pausa · toca para seguir' : 'Paused · tap to resume'}</button>` : ''}
       ${chapterChip(nw)}
       ${missionChip()}
     </header>`;
@@ -529,6 +533,10 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       const prog = 1 - a.ticksLeft / a.total;
       const label = activityDef(s, a.kind).label[L()];
       const extra = a.kind === 'work' ? ` · ${esc(JOB_BY_ID[s.jobId].name[L()])}` : a.kind === 'study' && s.studying ? ` · ${esc(COURSE_BY_ID[s.studying.id].name[L()])}` : '';
+      if (s.settings.speed === 0) {
+        return `<div class="actbar paused"><div><b>❚❚ ${es() ? 'Juego en pausa' : 'Game paused'}</b><span class="muted small">${label}</span></div>
+          <button class="btn sm" data-act="speed" data-arg="1">▶ ${es() ? 'Seguir' : 'Resume'}</button></div>`;
+      }
       return `<div class="actbar"><div><b>${label}…</b><span class="muted small">${extra}</span></div>
         <div class="bar"><i style="width:${(prog * 100).toFixed(0)}%"></i></div>
         ${s.autopilot ? `<button class="btn sm ghost" data-act="auto" data-arg="off">${es() ? 'Detener piloto' : 'Stop autopilot'}</button>` : a.kind === 'work' || a.kind === 'out' ? '' : `<button class="btn sm ghost" data-act="stopAct">${es() ? 'Parar' : 'Stop'}</button>`}</div>`;

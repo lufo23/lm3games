@@ -433,3 +433,7 @@ html.bigtext .hudlayer { zoom: 1.15; }
 .reg .rpro { font-size: 12px; color: #86efac; }
 .reg .rcon { font-size: 12px; color: #fca5a5; }
 .regline { margin: 2px 0 6px; }
+
+.actbar.paused { border-color: var(--gold); }
+.actbar.paused b { color: var(--gold); }
+.pausetag { display: block; width: 100%; margin-top: 6px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--gold); background: rgb(245 185 66 / 0.14); color: var(--gold); font-weight: 800; font-size: 12.5px; }
