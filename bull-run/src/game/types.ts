@@ -75,12 +75,14 @@ export interface Scheduled {
 }
 
 export type FurnitureSlot = 'bed' | 'kitchen' | 'sofa' | 'desk';
-export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out';
+export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out' | 'hospital';
 
 export interface Needs {
   hunger: number;
   energy: number;
   fun: number;
+  /** Salud: baja si pasas hambre, no duermes o estás triste mucho tiempo. */
+  health: number;
 }
 
 export interface Activity {
@@ -139,7 +141,7 @@ export interface GameState {
   shifts: number;
   /** Paso del tutorial (-1 = terminado o saltado). */
   tutorial: number;
-  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean };
+  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number };
   unlocked: AssetGroup[];
   /** Sueldo ganado en la semana que se cobra el viernes. */
   pendingPay: number;
@@ -156,6 +158,12 @@ export interface GameState {
   seenEvents: string[];
   /** Piloto automático: come, duerme y trabaja solo hasta el día de pago. */
   autopilot: boolean;
+  /** Semana del último pago (para no pagar dos veces). */
+  lastPayWeek: number;
+  /** Sobras en el refri (llenan muy poco). */
+  fridge: number;
+  /** Bancarrota: la partida terminó. */
+  gameOver: boolean;
   /** Misión del día. */
   mission: { id: string; done: boolean } | null;
   /** Contadores de hoy (para las misiones). */

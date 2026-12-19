@@ -5,8 +5,12 @@ import {
   startActivity, startCourse, tick, startWork, canStartWork, weekday, resolveEvent, jobAvailable, setAutopilot, goOut, resolveCrisis,
 } from '../src/game/engine';
 
+/** Pasa días con el personaje bien cuidado (para probar la economía, no la salud). */
 const days = (s: ReturnType<typeof newGame>, n: number) => {
-  for (let i = 0; i < n * TICKS_PER_DAY; i++) tick(s);
+  for (let i = 0; i < n * TICKS_PER_DAY; i++) {
+    if (i % 12 === 0) Object.assign(s.needs, { hunger: 80, energy: 80, fun: 80, health: 100 });
+    tick(s);
+  }
 };
 
 describe('motor de Bull Run', () => {
@@ -32,20 +36,17 @@ describe('motor de Bull Run', () => {
     expect(startActivity(s, 'work').ok).toBe(true);
     const e0 = s.needs.energy;
     while (s.activity) tick(s);
-    expect(s.cash).toBe(0);
-    expect(s.pendingPay).toBe(24);
+    expect(s.cash).toBe(24); // se cobra al terminar el turno
     expect(s.needs.energy).toBeLessThan(e0);
     expect(canStartWork(s).ok).toBe(false); // un turno por día
-    while (weekday(s) !== 5) tick(s); // llega el sábado: día de pago
-    expect(s.cash).toBeGreaterThanOrEqual(24 - 20);
-    expect(s.pendingPay).toBe(0);
+
   });
 
   it('el minijuego cambia el pago y no se trabaja el fin de semana', () => {
     const s = newGame(14);
     expect(startWork(s, 1.5).ok).toBe(true);
     while (s.activity) tick(s);
-    expect(s.pendingPay).toBe(36);
+    expect(s.cash).toBe(36 + 15); // + misión del día
     while (weekday(s) !== 5 || clockMinutes(s) !== 8 * 60) tick(s);
     s.needs.energy = 100; s.needs.hunger = 100;
     expect(canStartWork(s).ok).toBe(false);
@@ -79,10 +80,10 @@ describe('motor de Bull Run', () => {
       tick(s);
     }
     expect(s.autopilot).toBe(false);
-    expect(weekday(s)).toBe(5); // sábado
+    expect(weekday(s)).toBe(4); // viernes
     expect(s.shifts).toBe(3); // miércoles, jueves y viernes
     expect(s.lastWeek!.salary).toBe(Math.round(24 * 0.8) * 3);
-    expect(s.stats.meals).toBeGreaterThanOrEqual(3);
+    expect(s.stats.meals).toBeGreaterThanOrEqual(2);
   });
 
   it('misión del día da premio', () => {
@@ -91,13 +92,13 @@ describe('motor de Bull Run', () => {
     expect(startWork(s, 1.3).ok).toBe(true);
     while (s.activity) tick(s);
     expect(s.mission!.done).toBe(true);
-    expect(s.cash).toBe(15);
+    expect(s.cash).toBe(31 + 15);
   });
 
   it('el fin de semana se puede salir y hacer cachuelos', () => {
     const s = newGame(23);
     expect(goOut(s, 'gig_flyers').ok).toBe(false); // miércoles
-    while (weekday(s) !== 5 || clockMinutes(s) !== 9 * 60) tick(s);
+    while (weekday(s) !== 5 || clockMinutes(s) !== 9 * 60) { s.needs.hunger = 80; s.needs.health = 100; tick(s); }
     s.event = null; s.crisis = null;
     s.needs.energy = 100;
     const c0 = s.cash;
@@ -121,6 +122,40 @@ describe('motor de Bull Run', () => {
     expect(resolveCrisis(s, 0).ok).toBe(true);
     expect(s.holdings.cfv).toBeUndefined();
     expect(s.crisis).toBeNull();
+  });
+
+  it('sin dinero: 3 sobras y luego préstamo de los papás', () => {
+    const s = newGame(31);
+    for (let i = 0; i < 3; i++) {
+      s.needs.hunger = 20;
+      expect(startActivity(s, 'eat').ok).toBe(true);
+      while (s.activity) tick(s);
+      expect(s.debt).toBe(0);
+    }
+    expect(s.fridge).toBe(0);
+    expect(s.needs.hunger).toBeLessThan(40); // las sobras llenan muy poco
+    s.needs.hunger = 20;
+    startActivity(s, 'eat');
+    expect(s.debt).toBe(4);
+  });
+
+  it('salud en 0 lleva al hospital y deuda alta es bancarrota', () => {
+    const s = newGame(32);
+    s.needs.health = 0.1;
+    s.needs.hunger = 0;
+    tick(s);
+    expect(s.activity?.kind).toBe('hospital');
+    expect(s.debt).toBe(150);
+    const d0 = Math.floor(s.day);
+    while (s.activity) tick(s);
+    expect(Math.floor(s.day) - d0).toBeGreaterThanOrEqual(2);
+    expect(s.needs.health).toBeGreaterThanOrEqual(60);
+    s.debt = 1200;
+    for (let i = 0; i < 6; i++) tick(s);
+    expect(s.gameOver).toBe(true);
+    const t0 = s.tick;
+    tick(s);
+    expect(s.tick).toBe(t0);
   });
 
   it('las decisiones se resuelven y los contactos abren trabajos', () => {
@@ -236,7 +271,7 @@ describe('motor de Bull Run', () => {
     s.expenses.leisure = 'outings';
     days(s, 7);
     expect(s.debt).toBeGreaterThan(0);
-    expect(s.cash).toBe(0);
+    expect(s.cash).toBeLessThan(20); // solo premios de misiones
   });
 
   it('la bici se compra y desbloquea un mejor trabajo', () => {
@@ -253,7 +288,7 @@ describe('motor de Bull Run', () => {
     days(s, 360);
     for (const [id, st] of Object.entries(s.stocks)) {
       expect(st.price).toBeGreaterThan(STOCK_BY_ID[id].kind === 'crypto' ? 0.009 : 0.4);
-      expect(st.price).toBeLessThan(2000);
+      expect(st.price).toBeLessThan(STOCK_BY_ID[id].basePrice * 20);
     }
   });
 

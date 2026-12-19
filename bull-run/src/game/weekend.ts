@@ -48,7 +48,7 @@ export interface Mission {
 export const MISSIONS: Mission[] = [
   { id: 'mini120', text: { es: 'Saca 120% o más en el minijuego del trabajo', en: 'Score 120% or more in the work minigame' }, reward: 15, check: (s) => s.today.bestMult >= 1.2 },
   { id: 'eat3', text: { es: 'Come 3 veces hoy', en: 'Eat 3 times today' }, reward: 8, check: (s) => s.today.meals >= 3 },
-  { id: 'save20', text: { es: 'Deposita $20 en el banco', en: 'Deposit $20 in the bank' }, reward: 6, when: (s) => s.cash >= 20 || s.pendingPay >= 20, check: (s) => s.today.deposit >= 20 },
+  { id: 'save20', text: { es: 'Deposita $20 en el banco', en: 'Deposit $20 in the bank' }, reward: 6, when: (s) => s.cash >= 20, check: (s) => s.today.deposit >= 20 },
   { id: 'study2', text: { es: 'Estudia 2 horas', en: 'Study for 2 hours' }, reward: 10, when: (s) => !!s.studying, check: (s) => s.today.study >= 2 },
   { id: 'buy1', text: { es: 'Compra una inversión', en: 'Buy an investment' }, reward: 10, when: (s) => s.courses.includes('finance'), check: (s) => s.today.buys >= 1 },
   { id: 'nocoffee', text: { es: 'No tomes café hoy', en: "Don't drink coffee today" }, reward: 6, atNight: true, check: (s) => s.coffeeToday === 0 },

@@ -19,6 +19,10 @@ const DT_YEAR = 1 / (DAYS_PER_YEAR * TICKS_PER_DAY);
 export const FEE = 1;
 export const SAVINGS_RATE = 0.04;
 export const DEBT_WEEKLY = 0.01;
+/** Si tu deuda pasa de esto, pierdes (bancarrota). */
+export const BANKRUPT_DEBT = 1000;
+export const HOSPITAL_BILL = 150;
+export const FRIDGE_MAX = 3;
 const MAX_NEWS = 40;
 
 // ---------- Azar con semilla (para poder guardar y repetir partidas) ----------
@@ -59,14 +63,14 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     jobDays: 0,
     courses: [],
     studying: null,
-    needs: { hunger: 80, energy: 85, fun: 70 },
+    needs: { hunger: 80, energy: 85, fun: 70, health: 100 },
     furniture: { bed: 0, kitchen: 0, sofa: 0, desk: 0 },
     deco: [],
     avatar: { name: '', skin: 1, hair: 0, hairStyle: 0, shirt: 0, pants: 0 },
     activity: null,
     shifts: 0,
     tutorial: 0,
-    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false },
+    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false, missions: 0, outings: 0, gigs: 0, paydays: 0, bestMult: 0, hospital: 0, maxWorth: 0 },
     unlocked: [],
     pendingPay: 0,
     workMult: 1,
@@ -76,6 +80,9 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     loans: [],
     seenEvents: [],
     autopilot: false,
+    lastPayWeek: -1,
+    fridge: 3,
+    gameOver: false,
     mission: { id: 'mini120', done: false },
     today: freshToday(),
     outing: null,
@@ -261,12 +268,19 @@ export function learn(s: GameState, concept: string) {
 
 /** Avanza un tick (10 minutos del juego). */
 export function tick(s: GameState) {
+  if (s.gameOver) return;
   s.tick++;
   movePrices(s);
   lifeTick(s);
   if (s.autopilot && (!s.activity || s.activity.kind === 'pc')) autoStep(s);
   checkMission(s, false);
-  if (s.tick % 6 === 0) checkUnlocks(s);
+  // Viernes 20:00: día de pago (si no se pagó ya al terminar el turno).
+  if (weekday(s) === 4 && clockMinutes(s) === 20 * 60 && s.lastPayWeek !== weekNo(Math.floor(s.day)) && !(s.activity?.kind === 'work')) endOfWeek(s);
+  if (s.tick % 6 === 0) {
+    checkUnlocks(s);
+    s.stats.maxWorth = Math.max(s.stats.maxWorth, netWorth(s));
+    if (s.debt > BANKRUPT_DEBT) goBankrupt(s);
+  }
   const before = Math.floor(s.day);
   s.day = s.tick / TICKS_PER_DAY;
   if (Math.floor(s.day) > before) endOfDay(s);
@@ -371,8 +385,8 @@ function endOfDay(s: GameState) {
   // Misión nueva para el día que empieza.
   const pool = MISSIONS.filter((m) => !!m.weekend === isWeekend(day) && (!m.when || m.when(s)) && m.id !== s.mission?.id);
   s.mission = pool.length ? { id: pick(s, pool).id, done: false } : null;
-  // El sábado en la mañana se cobra el sueldo de la semana y se pagan los gastos.
-  if (weekdayOf(day) === 5) endOfWeek(s);
+  // Por si el viernes no se pagó (partidas viejas o turnos hasta tarde).
+  if (weekdayOf(day - 1) === 4 && s.lastPayWeek !== weekNo(day - 1)) endOfWeek(s);
 
   s.netHistory.push(netWorth(s));
   if (s.netHistory.length > 180) s.netHistory.shift();
@@ -386,6 +400,10 @@ function endOfDay(s: GameState) {
   }
 }
 
+export function weekNo(day: number): number {
+  return Math.floor((FIRST_WEEKDAY + day) / 7);
+}
+
 export function weekdayOf(day: number): number {
   return (FIRST_WEEKDAY + day) % 7;
 }
@@ -397,12 +415,15 @@ export function weekday(s: GameState): number {
 
 function endOfWeek(s: GameState) {
   s.autopilot = false;
+  const payDay = weekdayOf(Math.floor(s.day)) === 5 ? Math.floor(s.day) - 1 : Math.floor(s.day);
+  s.lastPayWeek = weekNo(payDay);
+  s.stats.paydays++;
+  const cash0 = s.cash, debt0 = s.debt, sav0 = s.savings;
   const salary = Math.round(s.pendingPay);
   s.cash += salary;
   s.pendingPay = 0;
   if (salary > 0) {
-    addNews(s, 'life', 'good', { es: `¡Día de pago! Cobraste tu sueldo: +$${salary}`, en: `Payday! You got your salary: +$${salary}` });
-    learn(s, 'salary');
+    addNews(s, 'life', 'good', { es: `Cobraste sueldo pendiente: +$${salary}`, en: `You got pending pay: +$${salary}` });
   }
   const costs = weeklyCosts(s);
   s.week.expenses += costs;
@@ -410,7 +431,8 @@ function endOfWeek(s: GameState) {
   if (costs > 0) learn(s, 'expenses');
 
   // Gasto sorpresa.
-  if (rand(s) < 0.22) {
+  let surprise = 0, surpriseWhat: T | null = null;
+  if (s.day >= 7 && rand(s) < 0.22) {
     const surprises: T[] = [
       { es: 'Se rompió tu celular', en: 'Your phone broke' },
       { es: 'Visita al dentista', en: 'Dentist visit' },
@@ -422,6 +444,8 @@ function endOfWeek(s: GameState) {
     if (s.expenses.insurance === 'basic') amount = Math.round(amount * 0.2);
     s.cash -= amount;
     s.week.surprise += amount;
+    surprise = amount;
+    surpriseWhat = what;
     addNews(s, 'life', 'bad', { es: `Gasto sorpresa: ${what.es} (-$${amount})`, en: `Surprise cost: ${what.en} (-$${amount})` });
   }
 
@@ -433,6 +457,21 @@ function endOfWeek(s: GameState) {
     s.debt *= 1 + DEBT_WEEKLY;
   }
   settleCash(s);
+
+  if (s.debt > BANKRUPT_DEBT / 2) {
+    addNews(s, 'life', 'bad', { es: `¡Cuidado! Debes $${Math.round(s.debt)}. Si pasas de $${BANKRUPT_DEBT}, pierdes.`, en: `Careful! You owe $${Math.round(s.debt)}. Over $${BANKRUPT_DEBT}, you lose.` });
+  }
+  // Resumen del día de pago en una ventana.
+  const lines: [string, string][] = [];
+  const mm = (n: number) => `$${Math.round(n)}`;
+  lines.push([`Ganaste esta semana: ${mm(s.week.salary)}`, `Earned this week: ${mm(s.week.salary)}`]);
+  if (costs > 0) lines.push([`Gastos de la semana: -${mm(costs)}`, `Weekly costs: -${mm(costs)}`]);
+  if (surpriseWhat) lines.push([`Gasto sorpresa (${surpriseWhat.es}): -${mm(surprise)}`, `Surprise (${surpriseWhat.en}): -${mm(surprise)}`]);
+  if (s.savings < sav0 - 0.5) lines.push([`Sacado de tus ahorros: ${mm(sav0 - s.savings)}`, `Taken from savings: ${mm(sav0 - s.savings)}`]);
+  if (debt0 > 0 && s.debt < debt0) lines.push([`Pagaste deuda: ${mm(debt0 - s.debt)}`, `Debt paid: ${mm(debt0 - s.debt)}`]);
+  if (s.debt > debt0 + 0.5) lines.push([`Nueva deuda: ${mm(s.debt - debt0)}`, `New debt: ${mm(s.debt - debt0)}`]);
+  lines.push([`Efectivo: ${mm(cash0)} → ${mm(s.cash)}`, `Cash: ${mm(cash0)} → ${mm(s.cash)}`]);
+  notify(s, { kind: s.cash >= cash0 ? 'good' : 'bad', title: { es: 'Cierre de la semana', en: 'End of the week' }, text: { es: lines.map((l) => l[0]).join(' · '), en: lines.map((l) => l[1]).join(' · ') } });
 
   s.lastWeek = s.week;
   s.week = emptyWeek();
@@ -455,7 +494,8 @@ function settleCash(s: GameState) {
     s.cash = 0;
     learn(s, 'debt');
   } else if (s.debt > 0 && s.cash > 0) {
-    const pay = Math.min(s.debt, s.cash);
+    // Se paga automáticamente la mitad de tu efectivo, para que te quede para comer.
+    const pay = Math.min(s.debt, Math.floor(s.cash / 2));
     s.debt -= pay;
     s.cash -= pay;
   }
@@ -675,6 +715,7 @@ export function activityDef(s: GameState, kind: ActivityKind): ActivityDef {
     case 'study': return { ticks: 12, fast: true, label: { es: 'Estudiando', en: 'Studying' } };
     case 'pc': return { ticks: 1_000_000, fast: false, label: { es: 'Usando la PC', en: 'Using the PC' } };
     case 'coffee': return { ticks: 1, fast: false, label: { es: 'Tomando café', en: 'Having coffee' } };
+    case 'hospital': return { ticks: TICKS_PER_DAY * 2, fast: true, label: { es: 'En el hospital', en: 'In hospital' } };
     case 'out': {
       const o = OUTING_BY_ID[s.outing ?? ''];
       return { ticks: (o?.hours ?? 3) * 6, fast: true, label: o?.gig ? { es: 'En el cachuelo', en: 'At the side gig' } : { es: 'De salida', en: 'Out' } };
@@ -712,10 +753,17 @@ export function startActivity(s: GameState, kind: ActivityKind): Result {
     if (s.cash >= price) {
       s.cash -= price;
       s.week.expenses += price;
+      s.fridge = Math.min(FRIDGE_MAX, s.fridge + 1);
       leftovers = false;
-    } else {
+    } else if (s.fridge > 0) {
+      s.fridge--;
       leftovers = true;
-      notify(s, { kind: 'info', text: { es: 'No te alcanza para comprar comida: comes sobras. Llenan menos.', en: "You can't afford food: you eat leftovers. They fill less." } });
+      addNews(s, 'life', 'bad', { es: `Sin dinero: comiste sobras del refri (llenan muy poco). Quedan ${s.fridge}.`, en: `No money: you ate fridge leftovers (they barely fill). ${s.fridge} left.` });
+    } else {
+      s.debt += price;
+      leftovers = false;
+      addNews(s, 'life', 'bad', { es: `Tus papás te prestaron $${price} para comer. Se suma a tu deuda.`, en: `Your parents lent you $${price} for food. It adds to your debt.` });
+      learn(s, 'debt');
     }
     s.stats.meals++;
     s.today.meals++;
@@ -759,12 +807,18 @@ function lifeTick(s: GameState) {
       break;
     case 'eat': {
       const food = s.expenses.food === 'restaurants' ? 1.4 : s.expenses.food === 'healthy' ? 1.2 : 1;
-      n.hunger += 13 * power(s, 'kitchen') * food * (leftovers ? 0.5 : 1);
+      n.hunger += 13 * power(s, 'kitchen') * food * (leftovers ? 0.25 : 1);
       if (s.furniture.kitchen >= 2) n.fun += 1;
       break;
     }
     case 'tv':
       n.fun += 4.2 * power(s, 'sofa') * decoFun;
+      break;
+    case 'hospital':
+      n.hunger = Math.max(n.hunger, 55);
+      n.energy += 0.6;
+      n.fun += 0.05;
+      n.health += 0.4;
       break;
     case 'work':
       n.energy -= 0.3;
@@ -783,9 +837,18 @@ function lifeTick(s: GameState) {
       if (s.furniture.desk >= 3) n.fun += 0.5 * decoFun;
       break;
   }
+  // Salud: baja si descuidas tus necesidades; sube despacio si estás bien.
+  if (a !== 'hospital') {
+    if (n.hunger < 15) n.health -= 0.45;
+    if (n.energy < 10) n.health -= 0.3;
+    if (n.fun < 10) n.health -= 0.15;
+    if (n.hunger >= 50 && n.energy >= 40 && n.fun >= 30) n.health += s.expenses.food === 'basic' ? 0.06 : 0.12;
+  }
   n.hunger = clampNeed(n.hunger);
   n.energy = clampNeed(n.energy);
   n.fun = clampNeed(n.fun);
+  n.health = clampNeed(n.health ?? 100);
+  if (n.health <= 0 && a !== 'hospital') goHospital(s);
 
   if (s.activity && s.activity.kind !== 'pc') {
     s.activity.ticksLeft--;
@@ -793,11 +856,12 @@ function lifeTick(s: GameState) {
     if (s.activity.ticksLeft <= 0 || full || (a === 'study' && !s.studying)) {
       if (a === 'work') finishShift(s);
       if (a === 'out') finishOuting(s);
+      if (a === 'hospital') leaveHospital(s);
       s.activity = null;
     }
   }
   // Si la energía llega a 0, el personaje se queda dormido donde esté.
-  if (n.energy <= 0 && a !== 'sleep' && a !== 'nap' && a !== 'work') {
+  if (n.energy <= 0 && a !== 'sleep' && a !== 'nap' && a !== 'work' && a !== 'hospital' && a !== 'out' && s.activity?.kind !== 'hospital') {
     s.activity = null;
     const d = activityDef(s, 'nap');
     s.activity = { kind: 'nap', ticksLeft: d.ticks * 2, total: d.ticks * 2 };
@@ -807,13 +871,15 @@ function lifeTick(s: GameState) {
 
 function finishShift(s: GameState) {
   const pay = Math.round(shiftPay(s) * s.workMult);
-  s.pendingPay += pay;
+  s.cash += pay;
   s.week.salary += pay;
   s.jobDays++;
   s.shifts++;
   s.today.bestMult = Math.max(s.today.bestMult, s.workMult);
+  s.stats.bestMult = Math.max(s.stats.bestMult, s.workMult);
   s.workMult = 1;
-  addNews(s, 'life', 'good', { es: `Terminaste tu turno: +$${pay} para el viernes`, en: `Shift done: +$${pay} on Friday` });
+  if (weekday(s) === 4 && s.lastPayWeek !== weekNo(Math.floor(s.day))) { s.activity = null; endOfWeek(s); }
+  addNews(s, 'life', 'good', { es: `Terminaste tu turno: cobraste +$${pay}`, en: `Shift done: you got +$${pay}` });
 }
 
 /** Empieza un turno; mult viene del minijuego (0.6 a 1.5) o es 1 si se salta. */
@@ -833,6 +899,38 @@ export function canStartWork(s: GameState): Result {
   if (s.needs.hunger < 10) return { ok: false, reason: { es: 'Tienes demasiada hambre para trabajar.', en: 'Too hungry to work.' } };
   if (s.shiftDay === Math.floor(s.day)) return { ok: false, reason: { es: 'Ya trabajaste hoy. Vuelve mañana.', en: 'You already worked today. Come back tomorrow.' } };
   return ok;
+}
+
+// ---------- Salud, hospital y bancarrota ----------
+
+function goHospital(s: GameState) {
+  const bill = s.expenses.insurance === 'basic' ? Math.round(HOSPITAL_BILL * 0.2) : HOSPITAL_BILL;
+  s.cash -= bill;
+  s.week.surprise += bill;
+  settleCash(s);
+  s.autopilot = false;
+  s.outing = null;
+  s.stats.hospital++;
+  const d = activityDef(s, 'hospital');
+  s.activity = { kind: 'hospital', ticksLeft: d.ticks, total: d.ticks };
+  notify(s, { kind: 'bad', title: { es: '¡Terminaste en el hospital!', en: 'You ended up in hospital!' }, text: {
+    es: `Descuidaste tu salud (hambre, sueño o ánimo muy bajos). Pierdes 2 días y la cuenta es de $${bill}${s.expenses.insurance === 'basic' ? ' (tu seguro pagó el resto)' : ''}. Si no tienes efectivo, se vuelve deuda.`,
+    en: `You neglected your health (very low hunger, sleep or mood). You lose 2 days and the bill is $${bill}${s.expenses.insurance === 'basic' ? ' (insurance paid the rest)' : ''}. If you lack cash, it becomes debt.`,
+  } });
+}
+
+function leaveHospital(s: GameState) {
+  const n = s.needs;
+  n.health = Math.max(n.health, 60);
+  n.hunger = Math.max(n.hunger, 60);
+  n.energy = Math.max(n.energy, 70);
+  addNews(s, 'life', 'neutral', { es: 'Saliste del hospital. Cuida tu salud.', en: 'You left the hospital. Take care of your health.' });
+}
+
+function goBankrupt(s: GameState) {
+  s.gameOver = true;
+  s.autopilot = false;
+  s.activity = null;
 }
 
 // ---------- Piloto automático ----------
@@ -870,6 +968,7 @@ function checkMission(s: GameState, night: boolean) {
   const def = MISSION_BY_ID[m.id];
   if (!def || !!def.atNight !== night || !def.check(s)) return;
   m.done = true;
+  s.stats.missions++;
   s.cash += def.reward;
   if (def.contacts) s.contacts += def.contacts;
   addNews(s, 'life', 'good', {
@@ -916,8 +1015,7 @@ function finishOuting(s: GameState) {
   if (o.contacts) s.contacts += o.contacts;
   if (o.wellbeing) s.wellbeing = clamp(s.wellbeing + o.wellbeing, 0, 100);
   if (o.pay) { s.cash += o.pay; s.week.salary += o.pay; }
-  if (o.gig) s.today.gigs++;
-  else s.today.outings++;
+  if (o.gig) { s.today.gigs++; s.stats.gigs++; } else { s.today.outings++; s.stats.outings++; }
   if (o.id === 'park') s.today.park++;
   const bits: string[] = [];
   if (o.pay) bits.push(`+$${o.pay}`);

@@ -39,7 +39,7 @@ const DECO_TILES: Record<string, [number, number] | null> = {
 
 /** Qué mueble se usa para cada actividad. */
 export const ACTIVITY_OBJ: Record<ActivityKind, ObjId> = {
-  sleep: 'bed', nap: 'bed', eat: 'kitchen', tv: 'sofa', work: 'door', study: 'desk', pc: 'desk', coffee: 'kitchen', out: 'door',
+  sleep: 'bed', nap: 'bed', eat: 'kitchen', tv: 'sofa', work: 'door', study: 'desk', pc: 'desk', coffee: 'kitchen', out: 'door', hospital: 'door',
 };
 
 export interface SceneApi {
@@ -262,6 +262,45 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  /** Una mini tele animada: cambia de programa cada pocos segundos. */
+  function tvShow(x: number, ya: number, yb: number, za: number, zb: number) {
+    const P = (u: number, v: number) => toScreen(x, ya + (yb - ya) * u, za + (zb - za) * v);
+    const quad = (u0: number, v0: number, u1: number, v1: number, c: string) => poly([P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)], c);
+    const prog = Math.floor(time / 4) % 3;
+    const k = time % 4;
+    if (prog === 0) {
+      // Caricatura: cielo, pasto y una pelota que rebota.
+      quad(0, 0.3, 1, 1, '#7dd3fc');
+      quad(0, 0, 1, 0.3, '#4ade80');
+      const u = 0.1 + ((k / 4) * 0.8);
+      const v = 0.32 + Math.abs(Math.sin(time * 4)) * 0.45;
+      quad(u - 0.06, v, u + 0.06, v + 0.14, '#f97316');
+      quad(0.75, 0.8, 0.9, 0.92, '#fde047');
+    } else if (prog === 1) {
+      // Noticias de la bolsa: una línea que sube y baja.
+      quad(0, 0, 1, 1, '#1e3a8a');
+      quad(0, 0, 1, 0.18, '#dc2626');
+      let prev = 0.5;
+      for (let i = 0; i < 10; i++) {
+        const u = 0.08 + i * 0.09;
+        const vv = 0.45 + Math.sin(i * 1.3 + time * 2) * 0.18;
+        quad(u, Math.min(prev, vv), u + 0.07, Math.max(prev, vv) + 0.04, vv >= prev ? '#22c55e' : '#f87171');
+        prev = vv;
+      }
+    } else {
+      // Fútbol: cancha y jugadores que corren.
+      quad(0, 0, 1, 1, '#16a34a');
+      quad(0.49, 0, 0.51, 1, '#bbf7d0');
+      const a = (Math.sin(time * 2) + 1) / 2;
+      quad(0.15 + a * 0.3, 0.3, 0.22 + a * 0.3, 0.55, '#ef4444');
+      quad(0.7 - a * 0.25, 0.4, 0.77 - a * 0.25, 0.65, '#3b82f6');
+      const bu = 0.2 + a * 0.55;
+      quad(bu, 0.12, bu + 0.05, 0.2, '#fff');
+    }
+    // Brillo de pantalla.
+    quad(0, 0, 1, 1, `rgba(255,255,255,${0.04 + 0.04 * Math.sin(time * 9)})`);
+  }
+
   function poly(pts: { x: number; y: number }[], fill: string, stroke?: string) {
     g.beginPath();
     pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
@@ -466,12 +505,14 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
         box(0.05, 2.1, 0.7, 1.8, 30, '#7b4e33', '#5f3b26', '#6c442d');
         if (F.sofa === 0) {
           box(0.15, 2.5, 0.55, 0.9, 40, '#4b5563', '#374151', '#3f4855', 30);
-          poly([toScreen(0.7, 2.6, 38), toScreen(0.7, 3.3, 38), toScreen(0.7, 3.3, 64), toScreen(0.7, 2.6, 64)], act === 'tv' ? flicker(t) : '#111827');
+          poly([toScreen(0.7, 2.6, 38), toScreen(0.7, 3.3, 38), toScreen(0.7, 3.3, 64), toScreen(0.7, 2.6, 64)], '#111827');
+          if (act === 'tv') tvShow(0.71, 2.62, 3.28, 39, 63);
         } else {
           const w = F.sofa === 2 ? 1.9 : 1.5;
           const y0 = 3 - w / 2;
           box(0.2, y0, 0.12, w, 55, '#111', '#0b0b0b', '#1a1a1a', 34);
-          poly([toScreen(0.32, y0 + 0.06, 38), toScreen(0.32, y0 + w - 0.06, 38), toScreen(0.32, y0 + w - 0.06, 86), toScreen(0.32, y0 + 0.06, 86)], act === 'tv' ? flicker(t) : '#0f172a');
+          poly([toScreen(0.32, y0 + 0.06, 38), toScreen(0.32, y0 + w - 0.06, 38), toScreen(0.32, y0 + w - 0.06, 86), toScreen(0.32, y0 + 0.06, 86)], '#0f172a');
+          if (act === 'tv') tvShow(0.33, y0 + 0.08, y0 + w - 0.08, 39, 85);
           if (F.sofa === 2) box(0.35, 2.3, 0.3, 0.3, 6, '#111', '#000', '#222', 30);
         }
       },
@@ -540,7 +581,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   }
 
   function playerDrawable(s: GameState, act: ActivityKind | undefined): Drawable | null {
-    if (act === 'work' || act === 'sleep' || act === 'nap' || act === 'out') return null;
+    if (act === 'work' || act === 'sleep' || act === 'nap' || act === 'out' || act === 'hospital') return null;
     let px = player.x, py = player.y, sitting = false, left = player.left, facing = player.facing;
     if (act === 'tv') { px = 3.55; py = 3; sitting = true; left = true; facing = 'front'; }
     if (act === 'pc' || act === 'study') { px = 3.6; py = 1.4; sitting = true; left = false; facing = 'back'; }
@@ -625,10 +666,6 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   };
 }
 
-function flicker(t: number) {
-  const v = Math.floor(150 + Math.sin(t * 7) * 40 + Math.sin(t * 13) * 20);
-  return `rgb(${v - 60},${v},${Math.min(255, v + 60)})`;
-}
 
 function shade(hex: string, pct: number) {
   const n = parseInt(hex.slice(1), 16);

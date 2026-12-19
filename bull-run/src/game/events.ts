@@ -39,7 +39,7 @@ export const EVENTS: LifeEvent[] = [
     text: { es: 'Tu jefe te pide quedarte unas horas extra mañana. Pagan bien, pero cansa.', en: 'Your boss asks you to stay a few extra hours tomorrow. Good pay, but tiring.' },
     when: (s) => s.shifts >= 2,
     options: [
-      { label: { es: 'Aceptar', en: 'Accept' }, run: (s) => { const pay = Math.round((JOB_BY_ID[s.jobId].pay / 5) * 0.6); s.pendingPay += pay; add(s, 'energy', -20); s.contacts += 1; return { es: `Tu jefe quedó contento: +$${pay} al sueldo del viernes, +1 contacto, -energía.`, en: `Your boss is happy: +$${pay} on Friday's pay, +1 contact, -energy.` }; } },
+      { label: { es: 'Aceptar', en: 'Accept' }, run: (s) => { const pay = Math.round((JOB_BY_ID[s.jobId].pay / 5) * 0.6); s.cash += pay; add(s, 'energy', -20); s.contacts += 1; return { es: `Tu jefe quedó contento: +$${pay}, +1 contacto, -energía.`, en: `Your boss is happy: +$${pay}, +1 contact, -energy.` }; } },
       { label: { es: 'Decir que no', en: 'Say no' }, run: () => ({ es: 'Descansaste. Tu jefe no dijo nada… esta vez.', en: 'You rested. Your boss said nothing… this time.' }) },
     ],
   },

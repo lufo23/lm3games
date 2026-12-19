@@ -189,7 +189,7 @@ export function gameView(g: MiniGame, L: Lang, basePay: number): string {
     body = `<h3>${good}</h3>
       <p>${es ? `Aciertos: ${g.correct} · Errores: ${g.wrong}` : `Right: ${g.correct} · Wrong: ${g.wrong}`}</p>
       <p class="big">${pct}% → ${m(basePay * g.mult)}</p>
-      <p class="muted small">${es ? 'Se suma a tu sueldo del viernes. Ahora pasan las 8 horas del turno.' : 'Added to your Friday pay. Now the 8 hour shift goes by.'}</p>
+      <p class="muted small">${es ? 'Lo cobras al terminar el turno. Ahora pasan las 8 horas.' : 'You get it when the shift ends. Now the 8 hours go by.'}</p>
       <button class="btn" data-act="miniEnd" data-arg="go">${es ? 'Ir al turno' : 'Go to the shift'}</button>`;
   }
   return `<div class="overlay"><div class="modal minigame" role="dialog" aria-modal="true"><div class="eyebrow">${es ? 'Minijuego' : 'Minigame'}</div><h2>${title}</h2>${body}</div></div>`;

@@ -252,3 +252,15 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin:
 .menu .eyebrow { margin-top: 4px; }
 .coins.zones { grid-template-columns: repeat(2, 1fr); }
 .coins.zones .coin { color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / 0.5); }
+
+/* v0.6: salud, deuda, logros, bancarrota */
+.nbar.v i { background: #22c55e; }
+.needs { gap: 8px; }
+.debtline { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.debtline.warn { color: var(--red); font-weight: 700; }
+.achs { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.achs li { display: grid; grid-template-columns: 22px 1fr; gap: 0 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; opacity: 0.55; }
+.achs li.got { opacity: 1; border-color: var(--gold); }
+.achs li span { grid-row: span 2; }
+.achs li small { color: var(--muted); font-size: 11px; }
+.modal.gameover { border-color: var(--red); }

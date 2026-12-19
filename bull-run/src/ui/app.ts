@@ -12,7 +12,8 @@ import {
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { EVENT_BY_ID } from '../game/events';
-import { deleteSave, loadGame, saveGame } from '../game/save';
+import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
+import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
 import { gameView, miniForDay, newMiniGame, miniClick, miniTick, type MiniGame } from './minigames';
 import { MISSION_BY_ID, OUTINGS, isWeekend } from '../game/weekend';
 import type { ActivityKind, ExpenseCat, FurnitureSlot, GameState, Notice, Speed } from '../game/types';
@@ -68,6 +69,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     s = newGame();
   }
   const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null };
+  const meta = loadMeta();
   const L = () => s.settings.lang;
   const tx = (k: Key) => t(L(), k);
   const m = (n: number, d?: number) => money(n, L(), d);
@@ -141,7 +143,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const paused = !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis;
+    const paused = s.gameOver || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen();
     const sp = s.settings.speed;
     if (!paused && sp > 0) {
       const a = s.activity;
@@ -161,11 +163,19 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (creating()) drawPreview();
     else updateTutorial();
     if (now - lastRender > 200) {
+      if (!creating()) {
+        const fresh = updateMeta(meta, s, netWorth(s));
+        if (fresh.length) {
+          ui.toast = { text: `🏆 ${es() ? 'Logro' : 'Achievement'}: ${fresh.map((a) => a.name[L()]).join(', ')}`, bad: false, until: now + 3500 };
+          saveMeta(meta);
+        }
+      }
       render();
       lastRender = now;
     }
     if (now - lastSave > 5000) {
       saveGame(s);
+      saveMeta(meta);
       lastSave = now;
     }
   }
@@ -246,6 +256,18 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         deleteSave();
         s = newGame(undefined, lang);
         Object.assign(ui, { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, nameDraft: '', game: null });
+        break;
+      }
+      case 'restart': {
+        const lang = L();
+        const avatar = { ...s.avatar };
+        deleteSave();
+        s = newGame(undefined, lang);
+        s.avatar = avatar;
+        s.tutorial = -1;
+        meta.runs++;
+        saveMeta(meta);
+        Object.assign(ui, { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, game: null });
         break;
       }
       case 'av': {
@@ -338,7 +360,9 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         ${needBar(es() ? 'Hambre' : 'Hunger', s.needs.hunger, 'h')}
         ${needBar(es() ? 'Energía' : 'Energy', s.needs.energy, 'e')}
         ${needBar(es() ? 'Ánimo' : 'Mood', s.needs.fun, 'f')}
+        ${needBar(es() ? 'Salud' : 'Health', s.needs.health, 'v')}
       </div>
+      ${s.debt > 0 ? `<div class="debtline ${s.debt > 500 ? 'warn' : ''}">${es() ? 'Deuda' : 'Debt'}: ${m(s.debt, 0)} / ${m(1000, 0)}</div>` : ''}
       ${missionChip()}
     </header>`;
   }
@@ -361,6 +385,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     study: { es: 'Estudiar (2 horas)', en: 'Study (2 hours)' },
     pc: { es: 'Usar la PC', en: 'Use the PC' },
     out: { es: 'Salir', en: 'Go out' },
+    hospital: { es: 'Hospital', en: 'Hospital' },
   };
   const OBJ_NAME: Record<ObjId, { es: string; en: string }> = {
     bed: { es: 'Cama', en: 'Bed' }, kitchen: { es: 'Cocina', en: 'Kitchen' }, sofa: { es: 'Sala', en: 'Living room' },
@@ -396,10 +421,10 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
           const btn = `<button class="mbtn ${off ? 'off' : ''}" data-act="${act}" data-arg="${k}"><b>${ACT_LABEL[k][L()]}</b>${sub ? `<span>${sub}</span>` : ''}</button>`;
           return k === 'work' && workOk.ok ? btn + `<button class="mbtn" data-act="workNormal"><b>${es() ? 'Turno normal' : 'Normal shift'}</b><span>+${m(shiftPay(s), 0)} · ${esc(JOB_BY_ID[s.jobId].name[L()])}</span></button>` : btn;
         }).join('')}
-        ${id === 'door' ? `<p class="muted small">${es() ? `Por cobrar el viernes: ${m(s.pendingPay, 0)}` : `To be paid on Friday: ${m(s.pendingPay, 0)}`}</p>` : ''}</div>`;
+</div>`;
     }
     const near = scene.nearby();
-    if (s.autopilot) return `<div class="hintbar"><span class="pill">${es() ? 'Piloto automático hasta el día de pago' : 'Autopilot until payday'}</span><button class="btn sm ghost" data-act="auto" data-arg="off">${es() ? 'Detener' : 'Stop'}</button></div>`;
+    if (s.autopilot) return `<div class="hintbar"><span class="pill">${es() ? 'Piloto automático hasta el viernes' : 'Autopilot until Friday'}</span><button class="btn sm ghost" data-act="auto" data-arg="off">${es() ? 'Detener' : 'Stop'}</button></div>`;
     return `<div class="hintbar">${s.tutorial < 0 ? `<button class="btn sm ghost auto" data-act="auto" data-arg="on" title="${es() ? 'Come, duerme y trabaja solo (cobra 80% del turno). Se detiene si pasa algo importante.' : 'Eats, sleeps and works by itself (80% shift pay). Stops if something important happens.'}">⏩ ${es() ? 'Piloto hasta el viernes' : 'Autopilot to Friday'}</button>` : ''}${near ? `<button class="btn use" data-act="interact">${es() ? 'Usar' : 'Use'}: ${OBJ_NAME[near][L()]} <kbd>E</kbd></button>` : `<span class="muted small">${es() ? 'Toca un mueble o camina con WASD / joystick' : 'Tap furniture or walk with WASD / joystick'}</span>`}</div>`;
   }
 
@@ -500,7 +525,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (s.debt > 0) return tx('stepDebt');
     if (s.shifts === 0) return es() ? 'Sal por la puerta para ir a tu primer turno de trabajo.' : 'Go out the door for your first work shift.';
     if (s.studying) return es() ? `Estudia en tu escritorio para terminar ${COURSE_BY_ID[s.studying.id].name.es}.` : `Study at your desk to finish ${COURSE_BY_ID[s.studying.id].name.en}.`;
-    if (!s.courses.includes('finance') && s.cash < 40) return es() ? `Junta $40 para el curso Finanzas básicas. Tu sueldo llega el viernes (por cobrar: ${m(s.pendingPay, 0)}).` : `Save $40 for the Money basics course. Your salary arrives on Friday (pending: ${m(s.pendingPay, 0)}).`;
+    if (!s.courses.includes('finance') && s.cash < 40) return es() ? `Junta $40 para el curso Finanzas básicas. Cobras al terminar cada turno.` : `Save $40 for the Money basics course. You get paid after each shift.`;
     if (!s.courses.includes('finance')) return tx('stepFinance');
     if (!s.owned.includes('bike') && s.jobId === 'courier_foot') return tx('stepBike');
     if (s.savings < 200) return tx('stepSave');
@@ -518,7 +543,9 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     const pay = currentPay(s);
     const costs = weeklyCosts(s);
     const lw = s.lastWeek;
-    const daysToPay = ((5 - weekday(s) + 7) % 7) || 7;
+    const daysToPay = (4 - weekday(s) + 7) % 7;
+    const whenEs = daysToPay === 0 ? 'hoy' : `en ${daysToPay} ${daysToPay === 1 ? 'día' : 'días'}`;
+    const whenEn = daysToPay === 0 ? 'today' : `in ${daysToPay} ${daysToPay === 1 ? 'day' : 'days'}`;
     return `<section class="grid">
       <div class="card wide">
         <h2>${tx('netWorth')}</h2>
@@ -532,10 +559,10 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       </div>
       <div class="card">
         <h2>${tx('thisWeek')}</h2>
-        <div class="kv"><span>${es() ? 'Por cobrar el viernes' : 'To be paid Friday'}</span><b class="pos">+${m(s.pendingPay, 0)}</b></div>
+        <div class="kv"><span>${es() ? 'Ganado esta semana' : 'Earned this week'}</span><b class="pos">+${m(s.week.salary, 0)}</b></div>
         <div class="kv"><span>${es() ? 'Sueldo normal (5 turnos)' : 'Normal salary (5 shifts)'}</span><b>${m(pay, 0)}</b></div>
         <div class="kv"><span>${tx('weeklyCosts')}</span><b class="neg">-${m(costs, 0)}</b></div>
-        <p class="muted small">${es() ? `Trabajas de lunes a viernes, un turno por día. El viernes por la noche cobras todo lo trabajado y se pagan los gastos (en ${daysToPay} ${daysToPay === 1 ? 'día' : 'días'}). Con el minijuego ganas más.` : `You work Monday to Friday, one shift a day. On Friday night you get paid for all your shifts and costs are charged (in ${daysToPay} ${daysToPay === 1 ? 'day' : 'days'}). Do well in the minigame to earn more.`}</p>
+        <p class="muted small">${es() ? `Trabajas de lunes a viernes, un turno por día. Cobras al terminar cada turno. Los gastos de la casa se pagan el viernes (${whenEs}). Con el minijuego ganas más.` : `You work Monday to Friday, one shift a day. You get paid after each shift. Home costs are charged on Friday (${whenEn}). Do well in the minigame to earn more.`}</p>
         ${lw ? `<details><summary>${tx('lastWeek')}</summary>
           <div class="kv"><span>${tx('pay')}</span><b>${m(lw.salary)}</b></div>
           <div class="kv"><span>${tx('dividends')}</span><b>${m(lw.dividends)}</b></div>
@@ -547,6 +574,14 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       <div class="card hint">
         <h2>${tx('nextStep')}</h2>
         <p>${esc(nextStep())}</p>
+      </div>
+      <div class="card wide">
+        <h2>${es() ? 'Logros' : 'Achievements'} <span class="muted small">${meta.achievements.length}/${ACHIEVEMENTS.length}</span></h2>
+        <p class="muted small">${es() ? `Récords: patrimonio ${m(meta.bestWorth, 0)} · ${meta.bestDays} días vividos · partida n.º ${meta.runs}` : `Records: net worth ${m(meta.bestWorth, 0)} · ${meta.bestDays} days lived · run #${meta.runs}`}</p>
+        <ul class="achs">${ACHIEVEMENTS.map((a) => {
+          const got = meta.achievements.includes(a.id);
+          return `<li class="${got ? 'got' : ''}" title="${esc(a.desc[L()])}"><span>${got ? '🏆' : '🔒'}</span><b>${esc(a.name[L()])}</b><small>${esc(a.desc[L()])}</small></li>`;
+        }).join('')}</ul>
       </div>
       <div class="card wide">
         <h2>${tx('news')}</h2>
@@ -792,6 +827,20 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
 
   function overlays() {
     let out = '';
+    if (s.gameOver) {
+      const days = Math.floor(s.day);
+      return out + `<div class="overlay"><div class="modal bad gameover" role="dialog" aria-modal="true">
+        <div class="eyebrow">${es() ? 'Fin de la partida' : 'Game over'}</div>
+        <h2>${es() ? '¡Bancarrota!' : 'Bankrupt!'}</h2>
+        <p>${es() ? `Tu deuda pasó de $1.000 y el banco te cerró todo. Viviste ${days} días.` : `Your debt went over $1,000 and the bank shut you down. You lived ${days} days.`}</p>
+        <div class="kv"><span>${es() ? 'Tu mejor patrimonio en esta partida' : 'Best net worth this run'}</span><b>${m(s.stats.maxWorth, 0)}</b></div>
+        <div class="kv"><span>${es() ? 'Récord de patrimonio' : 'Net worth record'}</span><b>${m(meta.bestWorth, 0)}</b></div>
+        <div class="kv"><span>${es() ? 'Récord de días' : 'Days record'}</span><b>${meta.bestDays}</b></div>
+        <div class="kv"><span>${es() ? 'Logros' : 'Achievements'}</span><b>${meta.achievements.length}/${ACHIEVEMENTS.length}</b></div>
+        <p class="muted small">${es() ? 'Consejo: no gastes más de lo que ganas, guarda algo en el banco y cuida tu salud para no terminar en el hospital.' : "Tip: don't spend more than you earn, keep some savings and take care of your health to avoid the hospital."}</p>
+        <button class="btn" data-act="restart">${es() ? 'Empezar de cero' : 'Start over'}</button>
+      </div></div>`;
+    }
     if (ui.game) return out + gameView(ui.game, L(), shiftPay(s));
     const cr = crisisText(s);
     if (cr && !ui.modal && !creating()) {
@@ -838,7 +887,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar.' : 'Controls: click or tap to walk, WASD or arrows, E to use.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v0.5 · LM3Games</p>
+        <p class="muted small">${tx('disclaimer')} · v0.6 · LM3Games</p>
         <button class="btn" data-act="closeSettings">${tx('close')}</button>
       </div></div>`;
     }
