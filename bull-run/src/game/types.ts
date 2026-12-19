@@ -40,6 +40,8 @@ export interface StockState {
   /** Impacto pendiente (en logaritmo) que se reparte en los próximos ticks. */
   pending: number;
   pendingTicks: number;
+  /** Velas diarias: apertura, máximo, mínimo y cierre. */
+  candles?: { o: number; h: number; l: number; c: number }[];
 }
 
 export interface Holding {
@@ -165,7 +167,7 @@ export interface GameState {
   shifts: number;
   /** Paso del tutorial (-1 = terminado o saltado). */
   tutorial: number;
-  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number; profit: number; dividends: number; casesOpened: number; caught: number };
+  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number; profit: number; dividends: number; casesOpened: number; caught: number; interest: number };
   unlocked: AssetGroup[];
   /** Sueldo ganado en la semana que se cobra el viernes. */
   pendingPay: number;
@@ -235,6 +237,19 @@ export interface GameState {
   /** Nivel del personaje y experiencia acumulada hacia el siguiente. */
   level: number;
   xp: number;
+  /** Acciones favoritas y alertas de precio. */
+  favs: string[];
+  alerts: { id: string; price: number; dir: 'up' | 'down' }[];
+  /** Salida a bolsa disponible y las que reservaste. */
+  ipoOffer: { icon: string; name: T; until: number } | null;
+  ipos: { icon: string; name: T; cost: number; resolveDay: number }[];
+  /** Día con oportunidad de trading rápido y día en que ya se usó. */
+  tradeDay: number;
+  tradeUsed: number;
+  /** Préstamo del banco para invertir (crece 1,5% por semana). */
+  loan: number;
+  /** Plazos fijos. */
+  terms: { amount: number; start: number; end: number }[];
   /** Lujos comprados (ids de LUXURY). */
   luxury: string[];
   /** Fama: sube con lujos, fiestas y tu firma. Da contactos y clientes. */

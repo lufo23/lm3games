@@ -272,7 +272,7 @@ const DEFS: Record<MiniKind, Def> = {
     intro: ['¿Qué empresa ganó más este año? Los números se parecen: léelos bien.', 'Which company earned more this year? The numbers look alike: read carefully.'],
     dur: 25_000, goal: 8, layout: 'grid2',
     round: (g, es) => {
-      const cos = shuffle(['Taco Cohete', 'PixelPapá', 'NubeLoca', 'SolSol', 'Gatitos Studio', 'Café Volcán']).slice(0, 2);
+      const cos = shuffle(['Arcos Burger', 'Manzana Tech', 'Envidia Chips', 'Voltio Motors', 'Castillo Mágico', 'Café Estrellita']).slice(0, 2);
       const a = rnd(1000, 9999);
       const pos = rnd(1, 3);
       let b = Number(String(a).split('').map((d, i) => (i === pos ? String((Number(d) + rnd(1, 8)) % 10) : d)).join(''));
@@ -305,7 +305,7 @@ const DEFS: Record<MiniKind, Def> = {
     intro: ['¡Gritos por todos lados! Mira la orden del cliente y el precio: compra si está barato, vende si está caro, espera si no llega.', 'Shouting everywhere! Read the client order and the price: buy if cheap, sell if expensive, wait if not there yet.'],
     dur: 25_000, goal: 9, layout: 'grid3',
     round: (g, es) => {
-      const sym = pickOne(['TCR', 'CFV', 'SOL', 'PTP', 'VTF', 'NBL', 'PXP']);
+      const sym = pickOne(['MZN', 'ENV', 'ARC', 'CFE', 'VLT', 'FLX', 'CRL']);
       const target = rnd(20, 80);
       const kind = pickOne(['buy', 'sell'] as const);
       const r = Math.random();

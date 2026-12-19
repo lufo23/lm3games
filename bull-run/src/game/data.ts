@@ -15,54 +15,54 @@ export const SECTORS: Record<SectorId, T> = {
 
 export const STOCKS: StockDef[] = [
   {
-    id: 'pxp', ticker: 'PXP', sector: 'tech', basePrice: 42, mu: 0.14, sigma: 0.55, dividend: 0, risk: 3,
-    name: { es: 'PixelPapá', en: 'PixelPapa' },
-    desc: { es: 'Hace celulares que se cargan con aplausos. Nadie sabe si funciona.', en: 'Makes phones that charge with clapping. Nobody knows if it works.' },
+    id: 'pxp', ticker: 'MZN', sector: 'tech', basePrice: 42, mu: 0.14, sigma: 0.55, dividend: 0, risk: 3,
+    name: { es: 'Manzana Tech', en: 'Manzana Tech' },
+    desc: { es: 'Celulares carísimos que la gente igual compra cada año.', en: 'Super pricey phones people buy every year anyway.' },
   },
   {
-    id: 'nbl', ticker: 'NBL', sector: 'tech', basePrice: 18, mu: 0.2, sigma: 0.8, dividend: 0, risk: 4,
-    name: { es: 'NubeLoca', en: 'CrazyCloud' },
-    desc: { es: 'Guarda tus fotos en una nube de verdad. A veces llueven.', en: 'Stores your photos in a real cloud. Sometimes they rain down.' },
+    id: 'nbl', ticker: 'ENV', sector: 'tech', basePrice: 18, mu: 0.2, sigma: 0.8, dividend: 0, risk: 4,
+    name: { es: 'Envidia Chips', en: 'Envy Chips' },
+    desc: { es: 'Hace los chips de la inteligencia artificial. Todos los quieren y nadie consigue.', en: 'Makes the chips for AI. Everyone wants them, nobody can get them.' },
   },
   {
-    id: 'tcr', ticker: 'TCR', sector: 'food', basePrice: 12, mu: 0.08, sigma: 0.35, dividend: 0.03, risk: 2,
-    name: { es: 'Taco Cohete', en: 'Rocket Taco' },
-    desc: { es: 'Tacos entregados en 7 minutos o te devuelven el taco.', en: 'Tacos delivered in 7 minutes or your taco back.' },
+    id: 'tcr', ticker: 'ARC', sector: 'food', basePrice: 12, mu: 0.08, sigma: 0.35, dividend: 0.03, risk: 2,
+    name: { es: 'Arcos Burger', en: 'Arches Burger' },
+    desc: { es: 'Hamburguesas rápidas en todo el mundo. Aburrida pero estable.', en: 'Fast burgers all over the world. Boring but steady.' },
   },
   {
-    id: 'cfv', ticker: 'CFV', sector: 'food', basePrice: 7, mu: 0.07, sigma: 0.3, dividend: 0.04, risk: 1,
-    name: { es: 'Café Volcán', en: 'Volcano Coffee' },
-    desc: { es: 'Café tan fuerte que despierta a tu vecino.', en: 'Coffee so strong it wakes up your neighbor.' },
+    id: 'cfv', ticker: 'CFE', sector: 'food', basePrice: 7, mu: 0.07, sigma: 0.3, dividend: 0.04, risk: 1,
+    name: { es: 'Café Estrellita', en: 'Little Star Coffee' },
+    desc: { es: 'Cafeterías con tu nombre mal escrito en el vaso.', en: 'Coffee shops that misspell your name on the cup.' },
   },
   {
-    id: 'sol', ticker: 'SOL', sector: 'energy', basePrice: 25, mu: 0.12, sigma: 0.45, dividend: 0.02, risk: 2,
-    name: { es: 'SolSol Energía', en: 'SunSun Energy' },
-    desc: { es: 'Paneles solares que también funcionan de noche (dicen).', en: 'Solar panels that also work at night (they say).' },
+    id: 'sol', ticker: 'VLT', sector: 'energy', basePrice: 25, mu: 0.12, sigma: 0.45, dividend: 0.02, risk: 2,
+    name: { es: 'Voltio Motors', en: 'Volt Motors' },
+    desc: { es: 'Autos eléctricos. Su dueño tuitea mucho y la acción salta con cada tuit.', en: 'Electric cars. Its owner tweets a lot and the stock jumps with each tweet.' },
   },
   {
-    id: 'ptp', ticker: 'PTP', sector: 'energy', basePrice: 55, mu: 0.05, sigma: 0.4, dividend: 0.05, risk: 2,
-    name: { es: 'PetroPato', en: 'Duck Petroleum' },
-    desc: { es: 'Petrolera antigua. Paga buenos dividendos y cuida a los patos.', en: 'Old oil company. Pays good dividends and protects ducks.' },
+    id: 'ptp', ticker: 'PGG', sector: 'energy', basePrice: 55, mu: 0.05, sigma: 0.4, dividend: 0.05, risk: 2,
+    name: { es: 'Petro Gigante', en: 'Petro Giant' },
+    desc: { es: 'Petrolera antigua. Paga buenos dividendos.', en: 'Old oil company. Pays good dividends.' },
   },
   {
-    id: 'stz', ticker: 'STZ', sector: 'fun', basePrice: 30, mu: 0.1, sigma: 0.6, dividend: 0, risk: 3,
-    name: { es: 'StreamZzz', en: 'StreamZzz' },
-    desc: { es: 'Plataforma de videos para dormir. Sus usuarios no se van nunca.', en: 'Sleep video platform. Its users never leave.' },
+    id: 'stz', ticker: 'FLX', sector: 'fun', basePrice: 30, mu: 0.1, sigma: 0.6, dividend: 0, risk: 3,
+    name: { es: 'Flixeo', en: 'Flixeo' },
+    desc: { es: 'Series y películas para ver en tu sofá sin parar.', en: 'Shows and movies to binge on your couch.' },
   },
   {
-    id: 'gts', ticker: 'GTS', sector: 'fun', basePrice: 9, mu: 0.15, sigma: 0.7, dividend: 0, risk: 3,
-    name: { es: 'Gatitos Studio', en: 'Kitty Studios' },
-    desc: { es: 'Estudio de videojuegos donde todos los personajes son gatos.', en: 'Game studio where every character is a cat.' },
+    id: 'gts', ticker: 'CMG', sector: 'fun', basePrice: 9, mu: 0.15, sigma: 0.7, dividend: 0, risk: 3,
+    name: { es: 'Castillo Mágico', en: 'Magic Castle' },
+    desc: { es: 'Parques de diversiones, princesas y películas animadas.', en: 'Theme parks, princesses and animated movies.' },
   },
   {
-    id: 'vtf', ticker: 'VTF', sector: 'health', basePrice: 15, mu: 0.09, sigma: 0.3, dividend: 0.025, risk: 1,
-    name: { es: 'Vitamina Feliz', en: 'Happy Vitamin' },
-    desc: { es: 'Vitaminas con sabor a helado. Las mamás las aman.', en: 'Ice cream flavored vitamins. Moms love them.' },
+    id: 'vtf', ticker: 'FFZ', sector: 'health', basePrice: 15, mu: 0.09, sigma: 0.3, dividend: 0.025, risk: 1,
+    name: { es: 'Farma Feliz', en: 'Happy Pharma' },
+    desc: { es: 'Medicinas y vacunas. Muy estable: la gente siempre se enferma.', en: 'Medicines and vaccines. Very steady: people always get sick.' },
   },
   {
-    id: 'dbt', ticker: 'DBT', sector: 'health', basePrice: 70, mu: 0.16, sigma: 0.65, dividend: 0, risk: 3,
-    name: { es: 'DoctorBot', en: 'DoctorBot' },
-    desc: { es: 'Robots que atienden consultas. Recetan siesta para todo.', en: 'Robots that see patients. Prescribe naps for everything.' },
+    id: 'dbt', ticker: 'CRL', sector: 'tech', basePrice: 70, mu: 0.16, sigma: 0.65, dividend: 0, risk: 3,
+    name: { es: 'CaraLibro', en: 'CaraLibro' },
+    desc: { es: 'Red social donde tu tía comparte cadenas. Gana con publicidad.', en: 'Social network where your aunt shares chain posts. Makes money with ads.' },
   },
   // Oro y materias primas
   {
@@ -82,13 +82,13 @@ export const STOCKS: StockDef[] = [
   },
   // Cripto
   {
-    id: 'btz', ticker: 'BTZ', sector: 'crypto', kind: 'crypto', basePrice: 900, mu: 0.35, sigma: 1.2, dividend: 0, risk: 4,
-    name: { es: 'BitZorro', en: 'BitFox' },
+    id: 'btz', ticker: 'BTM', sector: 'crypto', kind: 'crypto', basePrice: 900, mu: 0.35, sigma: 1.2, dividend: 0, risk: 4,
+    name: { es: 'BitMoneda', en: 'BitMoneda' },
     desc: { es: 'La cripto más famosa del juego. Nadie sabe quién la creó.', en: "The game's most famous crypto. Nobody knows who made it." },
   },
   {
-    id: 'etx', ticker: 'ETX', sector: 'crypto', kind: 'crypto', basePrice: 60, mu: 0.3, sigma: 1.4, dividend: 0, risk: 4,
-    name: { es: 'Etercito', en: 'Etherette' },
+    id: 'etx', ticker: 'ETR', sector: 'crypto', kind: 'crypto', basePrice: 60, mu: 0.3, sigma: 1.4, dividend: 0, risk: 4,
+    name: { es: 'Etherio', en: 'Etherio' },
     desc: { es: 'Promete contratos inteligentes. A veces son tontos.', en: 'Promises smart contracts. Sometimes they are dumb.' },
   },
   {

@@ -9,11 +9,12 @@ import {
 import {
   activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyCloth, optCost, jobPay, homePrice, homeValue, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
-  stageIndex, learn, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
+  stageIndex, learn, SAVINGS_RATE, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { EVENT_BY_ID } from '../game/events';
 import { CHAPTERS, goalDone } from '../game/chapters';
 import { BROKER_SALARY, FIRM_COST, LUXURY, LUX_BY_ID, OFFICES, buyLuxury, canFoundFirm, canSpeech, firmWeekly, foundFirm, giveSpeech, hireBroker, hireCost, partyCost, pumpAndDump, throwParty, upgradeOffice } from '../game/wallst';
+import { LOAN_WEEKLY, TERM_DAYS, TERM_RATE, breakTerm, candlesOf, finishTrade, ipoBuy, loanMax, openTerm, potential, repayLoan, setAlert, takeLoan, termInterest, termsValue, toggleFav, tradeAvailable, tradeStakeMax } from '../game/invest';
 import { openCase, streakReward, viewTier, VIEW_NAMES, xpNeeded, type CaseReward } from '../game/progress';
 import { REGIONS, REGION_BY_ID, regionOf } from '../game/regions';
 import { CLOTHES, CLOTH_SLOTS, effectText, outfitEffect } from '../game/clothes';
@@ -87,6 +88,8 @@ interface UI {
   streakShow: { streak: number; cash: number; gold: boolean; case: boolean } | null;
   gameFor: 'work' | 'speech';
   epic: { kind: 'bell' | 'rain'; text: string; sub?: string; until: number } | null;
+  zoom: number;
+  trade: { phase: 'intro' | 'play' | 'done'; stake: number; prices: number[]; t0: number; next: number; drift: number; entry: number | null; profit: number; trades: number } | null;
 }
 
 interface Note { id: number; text: string; kind: 'good' | 'bad' | 'info' | 'msg' | 'learn'; until: number; notice?: Notice; }
@@ -105,7 +108,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], caseOpen: null, streakShow: null, gameFor: 'work', epic: null, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
+  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], caseOpen: null, streakShow: null, gameFor: 'work', epic: null, zoom: 30, trade: null, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
@@ -201,7 +204,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const paused = !inGame() || ui.pause || !!ui.panel || s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone || !!ui.caseOpen || !!ui.streakShow || ui.epic?.kind === 'bell' || (inGame() && !creating() && s.levelUps.length > 0);
+    const paused = !inGame() || ui.pause || !!ui.panel || s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone || !!ui.caseOpen || !!ui.trade || !!ui.streakShow || ui.epic?.kind === 'bell' || (inGame() && !creating() && s.levelUps.length > 0);
     const sp = s.settings.speed;
     if (!paused && sp > 0) {
       const a = s.activity;
@@ -248,6 +251,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     prevChapter = s.chapter;
     prevMissions = s.stats.missions;
     if (ui.game && miniTick(ui.game, now)) render();
+    if (ui.trade?.phase === 'play') { tradeTick(now); if (now - lastRender > 120) { render(); lastRender = now; } }
     if (ui.toast) { pushNote(ui.toast.text, ui.toast.bad ? 'bad' : 'good'); ui.toast = null; }
     if (ui.notes.length && ui.notes.some((x) => x.until < now)) ui.notes = ui.notes.filter((x) => x.until >= now);
     scene.render(dt);
@@ -344,6 +348,26 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         break;
       }
       case 'wallet': ui.wallet = !ui.wallet; break;
+      case 'fav': toggleFav(s, arg); break;
+      case 'zoom': ui.zoom = n; break;
+      case 'alert': return run(setAlert(s, arg, Math.round(s.stocks[arg].price * (1 + n / 100) * 100) / 100));
+      case 'alertOff': s.alerts = s.alerts.filter((x) => x.id !== arg); break;
+      case 'ipo': { const r = ipoBuy(s, n); if (r.ok) sfx('cash'); return run(r); }
+      case 'tradeOpen': if (tradeAvailable(s)) ui.trade = { phase: 'intro', stake: 0, prices: [], t0: 0, next: 0, drift: 0, entry: null, profit: 0, trades: 0 }; break;
+      case 'tradeStart': {
+        if (!ui.trade || s.cash < n) break;
+        const now = performance.now();
+        Object.assign(ui.trade, { phase: 'play', stake: n, prices: [100], t0: now, next: now + TRADE_STEP, drift: (Math.random() - 0.5) * 0.003 });
+        s.tradeUsed = s.tradeDay;
+        break;
+      }
+      case 'tradeBuy': if (ui.trade?.phase === 'play' && ui.trade.entry == null) { ui.trade.entry = ui.trade.prices[ui.trade.prices.length - 1]; sfx('click'); } break;
+      case 'tradeSellBtn': if (ui.trade?.phase === 'play' && ui.trade.entry != null) { tradeSell(); sfx('cash'); } break;
+      case 'tradeClose': ui.trade = null; break;
+      case 'term': return run(openTerm(s, n));
+      case 'termBreak': return run(breakTerm(s, n));
+      case 'loan': return run(takeLoan(s, n, netWorth(s)));
+      case 'loanPay': return run(repayLoan(s, n === -1 ? s.loan : n));
       case 'firmFound': {
         const r = foundFirm(s);
         if (r.ok) { ui.epic = { kind: 'bell', text: es() ? '¡Fundaste tu firma!' : 'You founded your firm!', sub: es() ? `Tocas la campana de la bolsa. Nace "${s.avatar.name} & Asociados".` : `You ring the market bell. "${s.avatar.name} & Partners" is born.`, until: performance.now() + 60000 }; sfx('bell'); sfx('crowd'); }
@@ -586,7 +610,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   }
 
   function wallet() {
-    const inv = s.savings + portfolioValue(s);
+    const inv = s.savings + termsValue(s) + portfolioValue(s);
     const nw = netWorth(s);
     const floats = ui.floats.map((f) => `<em id="fl${f.id}" class="float ${f.amount >= 0 ? 'pos' : 'neg'}">${f.amount >= 0 ? '+' : '−'}${m(Math.abs(f.amount), 0)}</em>`).join('');
     const pop = ui.wallet ? `<div class="walletpop" data-act="wallet">
@@ -595,7 +619,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       <div class="kv"><span>📈 ${es() ? 'Invertido' : 'Invested'}</span><b>${m(inv)}</b></div>
       <p>${es() ? `Banco ${m(s.savings, 0)} + acciones y otros ${m(portfolioValue(s), 0)}. Crece solo, pero para gastarlo primero lo sacas del banco o vendes.` : `Bank ${m(s.savings, 0)} + stocks and others ${m(portfolioValue(s), 0)}. It grows by itself, but you must withdraw or sell to spend it.`}</p>
       ${homeValue(s) ? `<div class="kv"><span>🏠 ${es() ? 'Tu casa' : 'Your home'}</span><b>${m(homeValue(s))}</b></div><p>${es() ? 'Lo que te darían si la vendes.' : 'What you would get if you sold it.'}</p>` : ''}
-      ${s.debt > 0 ? `<div class="kv"><span>💳 ${es() ? 'Deuda' : 'Debt'}</span><b class="neg">−${m(s.debt)}</b></div>` : ''}
+      ${s.debt + s.loan > 0 ? `<div class="kv"><span>💳 ${es() ? 'Deudas y préstamos' : 'Debts and loans'}</span><b class="neg">−${m(s.debt + s.loan)}</b></div>` : ''}
       <div class="kv tot"><span>💎 ${es() ? 'Patrimonio' : 'Net worth'}</span><b>${m(nw)}</b></div>
       <p>${es() ? 'Efectivo + invertido + tu casa − deudas. Es tu riqueza total: cuenta para tus metas y para llegar al millón.' : 'Cash + invested + your home − debts. Your total wealth: it counts for your goals and the million.'}</p>
       <p class="muted small">${es() ? 'Toca para cerrar' : 'Tap to close'}</p>
@@ -816,6 +840,134 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return `<div class="overlay" data-act="epicOk"><div class="modal good bellbox" role="dialog" aria-modal="true">${confetti(30)}
       <div class="bell">🔔</div><h2>${esc(e.text)}</h2><p>${esc(e.sub ?? '')}</p>
       <button class="btn" data-act="epicOk">${es() ? '¡Vamos!' : "Let's go!"}</button></div></div>`;
+  }
+
+  // ---------- Inversiones: velas, favoritos, trading rápido, salidas a bolsa ----------
+  function candleChart(id: string, days: number) {
+    const cs = candlesOf(s, id, days);
+    const W = 600, H = 170;
+    const hi = Math.max(...cs.map((c) => c.h)), lo = Math.min(...cs.map((c) => c.l));
+    const span = hi - lo || 1;
+    const y = (v: number) => (H - 8 - ((v - lo) / span) * (H - 16)).toFixed(1);
+    const bw = W / cs.length;
+    const body = cs.map((c, i) => {
+      const x = i * bw + bw / 2;
+      const up = c.c >= c.o;
+      const col = up ? '#22c55e' : '#ef4444';
+      const top = Math.max(c.o, c.c), bot = Math.min(c.o, c.c);
+      const h = Math.max(1, Number(y(bot)) - Number(y(top)));
+      return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}" stroke-width="1.2"/><rect x="${(x - bw * 0.35).toFixed(1)}" y="${y(top)}" width="${(bw * 0.7).toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" rx="1"/>`;
+    }).join('');
+    const al = s.alerts.find((a) => a.id === id);
+    const alLine = al && al.price <= hi * 1.2 && al.price >= lo * 0.8 ? `<line x1="0" x2="${W}" y1="${y(al.price)}" y2="${y(al.price)}" stroke="#f5b942" stroke-dasharray="6 5" stroke-width="1.5"/>` : '';
+    return `<svg class="candles" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${es() ? 'Gráfico de velas' : 'Candlestick chart'}">${body}${alLine}</svg>
+      <div class="chartaxis"><span>${m(lo)}</span><span>${es() ? `Últimos ${cs.length} días` : `Last ${cs.length} days`}</span><span>${m(hi)}</span></div>`;
+  }
+
+  function riskCard(id: string) {
+    const d = STOCK_BY_ID[id];
+    const [lo, hi] = potential(id);
+    const label = [es() ? 'Muy bajo' : 'Very low', es() ? 'Bajo' : 'Low', es() ? 'Alto' : 'High', es() ? 'Muy alto' : 'Very high'][d.risk - 1];
+    return `<div class="card riskcard"><h2>${es() ? 'Riesgo y ganancia posible' : 'Risk and possible gain'}</h2>
+      <div class="kv"><span>${tx('risk')}</span><b>${risk(d.risk)} ${label}</b></div>
+      <div class="potbar"><i class="neg" style="width:${Math.min(50, Math.abs(Math.min(0, lo)) * 50).toFixed(0)}%"></i><em></em><i class="pos" style="width:${Math.min(50, Math.max(0, hi) * 50).toFixed(0)}%"></i></div>
+      <div class="kv"><span>${es() ? 'En un año malo' : 'In a bad year'}</span><b class="neg">${pct(lo, L())}</b></div>
+      <div class="kv"><span>${es() ? 'En un año bueno' : 'In a good year'}</span><b class="pos">${pct(hi, L())}</b></div>
+      <p class="muted small">${es() ? 'Es una idea de lo normal, no una promesa: puede pasar algo peor o mejor.' : 'A rough idea of what is normal, not a promise: worse or better can happen.'}</p></div>`;
+  }
+
+  function tradeBanner() {
+    let out = '';
+    if (tradeAvailable(s)) {
+      out += `<div class="card wide oppo"><div><span class="eyebrow">⚡ ${es() ? 'Solo hoy' : 'Today only'}</span><h2>${es() ? 'Oportunidad de trading rápido' : 'Quick trading chance'}</h2>
+        <p class="muted small">${es() ? '60 segundos con el gráfico en vivo: compra barato y vende caro. Puedes ganar o perder.' : '60 seconds with a live chart: buy low, sell high. You can win or lose.'}</p></div>
+        <button class="btn" data-act="tradeOpen">${es() ? 'Jugar' : 'Play'}</button></div>`;
+    }
+    const o = s.ipoOffer;
+    if (o) {
+      const amts = [200, 1000, 5000].filter((a) => a <= Math.max(200, s.cash));
+      out += `<div class="card wide oppo ipo"><div><span class="eyebrow">🚀 ${es() ? 'Salida a bolsa' : 'IPO'}</span><h2>${o.icon} ${esc(o.name[L()])}</h2>
+        <p class="muted small">${es() ? 'Una empresa nueva empieza a cotizar mañana. Puede caer a la mitad, subir un poco o multiplicarse. Mañana se vende sola.' : 'A new company starts trading tomorrow. It can halve, rise a bit or multiply. It sells by itself tomorrow.'}</p></div>
+        <div class="btns">${amts.map((a) => `<button class="btn sm" data-act="ipo" data-n="${a}" ${s.cash < a ? 'disabled' : ''}>${m(a, 0)}</button>`).join('')}</div></div>`;
+    }
+    if (s.ipos.length) out += `<div class="card wide"><p class="small">⏳ ${es() ? 'Esperando su primer día' : 'Waiting for first day'}: ${s.ipos.map((x) => `${x.icon} ${esc(x.name[L()])} (${m(x.cost, 0)})`).join(' · ')}</p></div>`;
+    return out;
+  }
+
+  // Trading rápido: 60 s, gráfico en vivo.
+  const TRADE_MS = 60000, TRADE_STEP = 300;
+  function tradeTick(now: number) {
+    const t = ui.trade;
+    if (!t || t.phase !== 'play') return;
+    while (t.next <= now && t.prices.length < TRADE_MS / TRADE_STEP) {
+      const last = t.prices[t.prices.length - 1];
+      if (Math.random() < 0.05) t.drift = (Math.random() - 0.5) * 0.003;
+      t.prices.push(Math.max(20, last * (1 + t.drift + (Math.random() - 0.5) * 0.014)));
+      t.next += TRADE_STEP;
+    }
+    if (now - t.t0 >= TRADE_MS) {
+      if (t.entry != null) tradeSell();
+      t.phase = 'done';
+      finishTrade(s, Math.round(t.profit));
+      sfx(t.profit >= 0 ? 'cash' : 'bad');
+      render();
+    }
+  }
+  function tradeSell() {
+    const t = ui.trade!;
+    const p = t.prices[t.prices.length - 1];
+    t.profit += t.stake * (p / t.entry! - 1);
+    t.trades++;
+    t.entry = null;
+  }
+  function tradeView() {
+    const t = ui.trade!;
+    const max = tradeStakeMax(s);
+    if (t.phase === 'intro') {
+      const opts = [0.1, 0.25, 0.5].map((f) => Math.max(20, Math.round(max * f)));
+      return `<div class="overlay"><div class="modal tradebox" role="dialog" aria-modal="true"><div class="eyebrow">⚡ ${es() ? 'Trading rápido' : 'Quick trading'}</div>
+        <h2>${es() ? '60 segundos en el mercado' : '60 seconds on the market'}</h2>
+        <p>${es() ? 'Elige cuánto arriesgas. Toca COMPRAR cuando creas que va a subir y VENDER para cobrar la diferencia. Puedes repetir todas las veces que quieras. Al final se vende solo.' : 'Pick how much to risk. Tap BUY when you think it will rise and SELL to cash in the difference. Repeat as often as you want. It sells by itself at the end.'}</p>
+        <div class="btns">${opts.map((a) => `<button class="btn" data-act="tradeStart" data-n="${a}" ${s.cash < a ? 'disabled' : ''}>${m(a, 0)}</button>`).join('')}</div>
+        <button class="btn ghost" data-act="tradeClose">${es() ? 'Ahora no' : 'Not now'}</button></div></div>`;
+    }
+    const W = 600, H = 220;
+    const ps = t.prices;
+    const hi = Math.max(...ps, (t.entry ?? 0)), lo = Math.min(...ps, t.entry ?? Infinity);
+    const span = hi - lo || 1;
+    const N = TRADE_MS / TRADE_STEP;
+    const pts = ps.map((p, i) => `${((i / (N - 1)) * W).toFixed(1)},${(H - 10 - ((p - lo) / span) * (H - 20)).toFixed(1)}`).join(' ');
+    const cur = ps[ps.length - 1];
+    const open = t.entry != null ? t.stake * (cur / t.entry - 1) : 0;
+    const total = t.profit + open;
+    const left = Math.max(0, (TRADE_MS - (performance.now() - t.t0)) / 1000);
+    const entryY = t.entry != null ? (H - 10 - ((t.entry - lo) / span) * (H - 20)).toFixed(1) : '';
+    if (t.phase === 'done') {
+      return `<div class="overlay"><div class="modal tradebox ${t.profit >= 0 ? 'good' : 'bad'}" role="dialog" aria-modal="true"><div class="eyebrow">⚡ ${es() ? 'Trading rápido' : 'Quick trading'}</div>
+        <h2>${t.profit >= 0 ? (es() ? '¡Ganaste!' : 'You won!') : (es() ? 'Perdiste esta vez' : 'You lost this time')}</h2>
+        <p class="big ${t.profit >= 0 ? 'pos' : 'neg'}">${t.profit >= 0 ? '+' : '−'}${m(Math.abs(t.profit), 0)}</p>
+        <p class="muted small">${es() ? `Hiciste ${t.trades} operaciones. Vuelve otro día: la oportunidad sale de vez en cuando.` : `You made ${t.trades} trades. Come back another day: the chance shows up now and then.`}</p>
+        <button class="btn" data-act="tradeClose">${es() ? 'Listo' : 'Done'}</button></div></div>`;
+    }
+    return `<div class="overlay"><div class="modal tradebox" role="dialog" aria-modal="true">
+      <div class="mgtop"><span>⏱ ${left.toFixed(0)} s</span><span>${m(cur)}</span><span class="${total >= 0 ? 'pos' : 'neg'}">${total >= 0 ? '+' : '−'}${m(Math.abs(total), 0)}</span></div>
+      <svg class="tradechart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${entryY ? `<line x1="0" x2="${W}" y1="${entryY}" y2="${entryY}" stroke="#f5b942" stroke-dasharray="6 5"/>` : ''}<polyline points="${pts}" fill="none" stroke="${cur >= ps[0] ? '#22c55e' : '#ef4444'}" stroke-width="3"/></svg>
+      <div class="tradebtns">${t.entry == null ? `<button class="btn big" data-act="tradeBuy">📈 ${es() ? 'COMPRAR' : 'BUY'}</button>` : `<button class="btn big sellbtn" data-act="tradeSellBtn">💰 ${es() ? 'VENDER' : 'SELL'} (${open >= 0 ? '+' : '−'}${m(Math.abs(open), 0)})</button>`}</div>
+      <p class="muted small">${es() ? `Arriesgas ${m(t.stake, 0)}.` : `Risking ${m(t.stake, 0)}.`} ${t.entry != null ? (es() ? 'Línea dorada: tu precio de compra.' : 'Gold line: your buy price.') : ''}</p>
+    </div></div>`;
+  }
+
+  function donut(parts: { v: number; color: string; label: string }[]) {
+    const total = parts.reduce((a, p) => a + Math.max(0, p.v), 0) || 1;
+    let acc = 0;
+    const segs = parts.filter((p) => p.v > 0).map((p) => {
+      const len = (p.v / total) * 100;
+      const seg = `<circle cx="21" cy="21" r="15.9" fill="none" stroke="${p.color}" stroke-width="7" pathLength="100" stroke-dasharray="${len.toFixed(2)} ${(100 - len).toFixed(2)}" stroke-dashoffset="${(25 - acc).toFixed(2)}"/>`;
+      acc += len;
+      return seg;
+    }).join('');
+    return `<div class="donutwrap"><svg class="donut" viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="15.9" fill="none" stroke="rgb(255 255 255 / 0.08)" stroke-width="7"/>${segs}</svg>
+      <ul class="dlegend">${parts.filter((p) => p.v > 0).map((p) => `<li><i style="background:${p.color}"></i>${esc(p.label)}<b>${m(p.v, 0)}</b><span class="muted">${Math.round((p.v / total) * 100)}%</span></li>`).join('')}</ul></div>`;
   }
 
   function hud() {
@@ -1301,26 +1453,31 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return st.price / open - 1;
   }
 
+  function stockRow(d: (typeof STOCKS)[number]) {
+    const st = s.stocks[d.id];
+    const ch = dayChange(d.id);
+    const [, hi] = potential(d.id);
+    return `<li data-act="stock" data-arg="${d.id}" tabindex="0">
+      <div class="tk">${s.favs.includes(d.id) ? '⭐' : ''}${d.ticker}</div>
+      <div class="nm"><b>${esc(d.name[L()])}</b><span class="muted small">${esc(SECTORS[d.sector][L()])} ${risk(d.risk)} · ${es() ? 'hasta' : 'up to'} <span class="pos">${pct(hi, L())}</span>/${es() ? 'año' : 'yr'}</span></div>
+      <div class="sp">${sparkline(st.history.slice(-30).concat(st.price), 90, 30)}</div>
+      <div class="px"><b>${m(st.price)}</b><span class="${ch >= 0 ? 'pos' : 'neg'} small">${pct(ch, L())}</span></div>
+    </li>`;
+  }
+
   function marketView() {
     const nw = netWorth(s);
     const nextG = GROUPS.find((g) => !groupOpen(s, g.id));
+    const favs = STOCKS.filter((d) => s.favs.includes(d.id) && groupOpen(s, groupOf(d)));
+    const favCard = favs.length ? `<div class="card wide flush"><div class="ghead pad"><h2>⭐ ${es() ? 'Tus favoritas' : 'Your favorites'}</h2></div><ul class="stocks">${favs.map(stockRow).join('')}</ul></div>` : '';
     const groups = GROUPS.filter((g) => groupOpen(s, g.id)).map((g) => {
       const items = STOCKS.filter((d) => groupOf(d) === g.id);
-      return `<div class="card wide flush"><div class="ghead pad"><h2>${esc(g.name[L()])}</h2></div><ul class="stocks">${items.map((d) => {
-        const st = s.stocks[d.id];
-        const ch = dayChange(d.id);
-        return `<li data-act="stock" data-arg="${d.id}" tabindex="0">
-          <div class="tk">${d.ticker}</div>
-          <div class="nm"><b>${esc(d.name[L()])}</b><span class="muted small">${esc(SECTORS[d.sector][L()])} ${risk(d.risk)}</span></div>
-          <div class="sp">${sparkline(st.history.slice(-30).concat(st.price), 90, 30)}</div>
-          <div class="px"><b>${m(st.price)}</b><span class="${ch >= 0 ? 'pos' : 'neg'} small">${pct(ch, L())}</span></div>
-        </li>`;
-      }).join('')}</ul></div>`;
+      return `<div class="card wide flush"><div class="ghead pad"><h2>${esc(g.name[L()])}</h2></div><ul class="stocks">${items.map(stockRow).join('')}</ul></div>`;
     }).join('');
     const next = nextG ? `<div class="card wide next"><span class="eyebrow">${es() ? 'Próximo desbloqueo' : 'Next unlock'}</span>
       <p><b>${esc(nextG.name[L()])}</b> · ${esc(nextG.need[L()])}</p>
       ${nextG.worth ? `<div class="bar"><i style="width:${(Math.min(1, Math.max(0, nw / nextG.worth)) * 100).toFixed(0)}%"></i></div><p class="muted small">${m(nw, 0)} / ${m(nextG.worth, 0)}</p>` : ''}</div>` : '';
-    return `<section class="grid">${groups}${next}</section>`;
+    return `<section class="grid">${tradeBanner()}${favCard}${groups}${next}</section>`;
   }
 
   function stockView(id: string) {
@@ -1332,15 +1489,20 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     const gain = h ? val - h.cost : 0;
     const can = canInvest(s);
     const mb = maxBuy(s, id);
+    const fav = s.favs.includes(id);
+    const al = s.alerts.find((a) => a.id === id);
+    const zooms = [7, 30, 90];
     return `<section class="grid">
       <div class="card wide">
-        <button class="link" data-act="back">← ${tx('back')}</button>
+        <div class="row between"><button class="link" data-act="back">← ${tx('back')}</button>
+          <button class="btn sm ghost favbtn ${fav ? 'on' : ''}" data-act="fav" data-arg="${id}">${fav ? '⭐' : '☆'} ${fav ? (es() ? 'Favorita' : 'Favorite') : (es() ? 'Agregar a favoritas' : 'Add to favorites')}</button></div>
         <div class="row between wrap">
           <div><h2>${esc(d.name[L()])} <span class="muted">${d.ticker}</span></h2>
             <p class="muted small">${tx('sectorOf')}: ${esc(SECTORS[d.sector][L()])} · ${tx('risk')} ${risk(d.risk)}${d.dividend ? ` · ${tx('dividend')} ${pct(d.dividend, L())} ${tx('perYear')}` : ''}</p></div>
           <div class="px big"><b>${m(st.price)}</b><span class="${ch >= 0 ? 'pos' : 'neg'}">${pct(ch, L())} ${tx('today').toLowerCase()}</span></div>
         </div>
-        <div class="chart">${sparkline(st.history.slice(-60).concat(st.intraday.slice(1)), 600, 160, { fill: true })}</div>
+        <div class="zoom">${zooms.map((z) => `<button class="spd ${ui.zoom === z ? 'on' : ''}" data-act="zoom" data-n="${z}">${z} ${es() ? 'días' : 'days'}</button>`).join('')}</div>
+        <div class="chart">${candleChart(id, ui.zoom)}</div>
         <p class="desc">${esc(d.desc[L()])}</p>
       </div>
       <div class="card">
@@ -1364,31 +1526,51 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="sell" data-arg="${id}" data-n="-1">${tx('all')}</button>
           </div>` : `<p class="muted">0 ${tx('shares')}</p>`}
       </div>
+      ${riskCard(id)}
+      <div class="card"><h2>🔔 ${es() ? 'Alerta de precio' : 'Price alert'}</h2>
+        <p class="muted small">${es() ? 'Te avisamos cuando llegue a ese precio, aunque no estés en la PC.' : 'We let you know when it hits that price, even away from the PC.'}</p>
+        ${al ? `<div class="kv"><span>${es() ? 'Avisar en' : 'Alert at'}</span><b>${m(al.price)} ${al.dir === 'up' ? '▲' : '▼'}</b></div>` : ''}
+        <div class="btns">${[-10, -5, 5, 10].map((p) => `<button class="btn sm ${p < 0 ? 'ghost' : ''}" data-act="alert" data-arg="${id}" data-n="${p}">${p > 0 ? '+' : ''}${p}% (${m(st.price * (1 + p / 100))})</button>`).join('')}
+        ${al ? `<button class="btn sm ghost" data-act="alertOff" data-arg="${id}">${es() ? 'Quitar' : 'Remove'}</button>` : ''}</div></div>
     </section>`;
   }
 
   function portfolioView() {
     const pv = portfolioValue(s);
-    const total = s.cash + s.savings + pv;
-    const part = (x: number) => (total > 0 ? (x / total) * 100 : 0);
     const rows = Object.entries(s.holdings);
     const cost = rows.reduce((a, [, h]) => a + h.cost, 0);
+    const open = pv - cost;
+    const realized = s.stats.profit;
+    const byGroup = (g: string) => rows.filter(([id]) => groupOf(STOCK_BY_ID[id]) === g).reduce((a, [id, h]) => a + h.shares * s.stocks[id].price, 0);
+    const parts = [
+      { v: s.cash, color: '#22c55e', label: es() ? 'Efectivo' : 'Cash' },
+      { v: s.savings, color: '#60a5fa', label: es() ? 'Ahorro' : 'Savings' },
+      { v: termsValue(s), color: '#818cf8', label: es() ? 'Plazo fijo' : 'Term deposit' },
+      { v: byGroup('safe'), color: '#2dd4bf', label: es() ? 'Acciones seguras' : 'Safe stocks' },
+      { v: byGroup('risky'), color: '#f472b6', label: es() ? 'Acciones de riesgo' : 'Risky stocks' },
+      { v: byGroup('commodity'), color: '#f5b942', label: es() ? 'Oro y materias' : 'Gold & commodities' },
+      { v: byGroup('crypto'), color: '#a78bfa', label: 'Cripto' },
+      { v: homeValue(s), color: '#fb923c', label: es() ? 'Tu casa' : 'Your home' },
+    ];
+    const totalGain = open + realized;
     return `<section class="grid">
-      <div class="card wide">
-        <h2>${tx('breakdown')}</h2>
-        <div class="stack"><i class="c1" style="width:${part(s.cash)}%"></i><i class="c2" style="width:${part(s.savings)}%"></i><i class="c3" style="width:${part(pv)}%"></i></div>
-        <div class="legend"><span><i class="c1"></i>${tx('cash')} ${m(s.cash)}</span><span><i class="c2"></i>${tx('savings')} ${m(s.savings)}</span><span><i class="c3"></i>${tx('stocks')} ${m(pv)}</span>${s.debt > 0 ? `<span class="neg">${tx('debt')} -${m(s.debt)}</span>` : ''}</div>
+      <div class="card wide gainhero ${totalGain >= 0 ? 'up' : 'down'}">
+        <span class="eyebrow">${es() ? 'Lo que ganaste invirtiendo' : 'What you made investing'}</span>
+        <div class="gainbig">${totalGain >= 0 ? '+' : '−'}${m(Math.abs(totalGain), 0)}</div>
+        <div class="row gainrow"><span>${es() ? 'Ya cobrado (vendido)' : 'Cashed in (sold)'}: <b class="${realized >= 0 ? 'pos' : 'neg'}">${m(realized, 0)}</b></span><span>${es() ? 'En tus acciones ahora' : 'In your stocks now'}: <b class="${open >= 0 ? 'pos' : 'neg'}">${m(open, 0)}</b></span><span>${es() ? 'Intereses del banco' : 'Bank interest'}: <b class="pos">${m(s.stats.interest, 0)}</b></span></div>
       </div>
+      <div class="card wide"><h2>${tx('breakdown')}</h2>${donut(parts)}
+        ${s.debt > 0 || s.loan > 0 ? `<p class="small neg">${es() ? 'Debes' : 'You owe'}: ${m(s.debt + s.loan, 0)}</p>` : ''}</div>
       <div class="card wide flush">
-        ${rows.length ? `<div class="kv pad"><span>${tx('stocks')}</span><b class="${pv - cost >= 0 ? 'pos' : 'neg'}">${m(pv)} (${pct(cost ? pv / cost - 1 : 0, L())})</b></div>
+        ${rows.length ? `<div class="kv pad"><span>${tx('stocks')}</span><b class="${open >= 0 ? 'pos' : 'neg'}">${m(pv)} (${pct(cost ? pv / cost - 1 : 0, L())})</b></div>
         <ul class="stocks">${rows.map(([id, h]) => {
           const d = STOCK_BY_ID[id];
           const v = h.shares * s.stocks[id].price;
           const g = v / h.cost - 1;
           return `<li data-act="stock" data-arg="${id}" tabindex="0"><div class="tk">${d.ticker}</div>
-            <div class="nm"><b>${esc(d.name[L()])}</b><span class="muted small">${h.shares} ${tx('shares')}</span></div>
+            <div class="nm"><b>${esc(d.name[L()])}</b><span class="muted small">${h.shares} ${tx('shares')} · ${risk(d.risk)}</span></div>
             <div class="sp"></div>
-            <div class="px"><b>${m(v)}</b><span class="${g >= 0 ? 'pos' : 'neg'} small">${pct(g, L())}</span></div></li>`;
+            <div class="px"><b>${m(v)}</b><span class="${g >= 0 ? 'pos' : 'neg'} small">${g >= 0 ? '+' : ''}${m(v - h.cost, 0)} (${pct(g, L())})</span></div></li>`;
         }).join('')}</ul>` : `<p class="muted pad">${tx('emptyPortfolio')}</p>`}
       </div>
     </section>`;
@@ -1400,13 +1582,35 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   }
 
   function bankView() {
+    const rate = SAVINGS_RATE * regionOf(s.region).bank;
+    const perDay = (s.savings * rate) / 365;
+    const nw = netWorth(s);
+    const lmax = loanMax(s, nw);
+    const room = Math.max(0, lmax - s.loan);
+    const today = Math.floor(s.day);
     return `<section class="grid">
       <div class="card">
         <h2>${tx('savingsAccount')}</h2>
         <div class="big">${m(s.savings)}</div>
+        <div class="earn"><span>📈 ${es() ? 'Ganas' : 'You earn'} <b class="pos">+${m(perDay)}</b> ${es() ? 'por día' : 'a day'}</span><span><b class="pos">+${m(perDay * 7)}</b> ${es() ? 'por semana' : 'a week'}</span><span>${es() ? 'Interés' : 'Rate'} ${pct(rate, L())} ${es() ? 'al año' : 'a year'}</span></div>
+        <div class="kv"><span>${es() ? 'Intereses ganados en total' : 'Total interest earned'}</span><b class="pos">${m(s.stats.interest)}</b></div>
         <p class="muted small">${tx('savingsNote')}</p>
         <h3>${tx('deposit')}</h3>${amountBtns('deposit')}
         <h3>${tx('withdraw')}</h3>${amountBtns('withdraw', 'ghost')}
+      </div>
+      <div class="card">
+        <h2>🔒 ${es() ? 'Plazo fijo' : 'Term deposit'}</h2>
+        <p class="muted small">${es() ? `Dejas tu dinero ${TERM_DAYS} días sin tocarlo y te paga ${pct(TERM_RATE, L())} al año (3 veces más que el ahorro). Si lo sacas antes, no ganas nada de interés.` : `Lock your money for ${TERM_DAYS} days at ${pct(TERM_RATE, L())} a year (3x savings). Take it out early and you earn no interest.`}</p>
+        <div class="btns">${[500, 2000, 10000].map((a) => `<button class="btn sm" data-act="term" data-n="${a}" ${s.cash < a ? 'disabled' : ''}>${m(a, 0)}</button>`).join('')}</div>
+        ${s.terms.map((t, i) => `<div class="termrow"><span>${m(t.amount, 0)} · ${es() ? `faltan ${t.end - today} días` : `${t.end - today} days left`} · <b class="pos">+${m(termInterest(t))}</b></span><button class="btn sm ghost" data-act="termBreak" data-n="${i}">${es() ? 'Romper' : 'Break'}</button></div>`).join('')}
+      </div>
+      <div class="card">
+        <h2>💳 ${es() ? 'Préstamo para invertir' : 'Loan to invest'}</h2>
+        <p class="muted small">${es() ? `El banco te presta para invertir. Cobra ${pct(LOAN_WEEKLY, L())} por semana (mucho). Si tus inversiones ganan más que eso, ganas; si pierden, debes igual. Cuidado.` : `The bank lends you money to invest. It charges ${pct(LOAN_WEEKLY, L())} a week (a lot). If your investments beat that you win; if they lose, you still owe. Careful.`}</p>
+        <div class="kv"><span>${es() ? 'Debes' : 'You owe'}</span><b class="${s.loan > 0 ? 'neg' : ''}">${m(s.loan)}</b></div>
+        <div class="kv"><span>${es() ? 'Te pueden prestar hasta' : 'You can borrow up to'}</span><b>${m(room, 0)}</b></div>
+        <div class="btns">${[500, 2000, 10000].filter((a) => a <= Math.max(500, room)).map((a) => `<button class="btn sm ghost" data-act="loan" data-n="${a}" ${room < a ? 'disabled' : ''}>+${m(a, 0)}</button>`).join('')}</div>
+        ${s.loan > 0 ? `<div class="btns"><button class="btn sm" data-act="loanPay" data-n="500">${es() ? 'Pagar' : 'Pay'} ${m(500, 0)}</button><button class="btn sm" data-act="loanPay" data-n="-1">${es() ? 'Pagar todo lo posible' : 'Pay all you can'}</button></div>` : ''}
       </div>
       <div class="card">
         <h2>${tx('debt')}</h2>
@@ -1547,6 +1751,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       </div></div>`;
     }
     if (ui.game) return out + gameView(ui.game, L(), shiftPay(s), ui.gameFor);
+    if (ui.trade) return out + tradeView();
     if (ui.epic?.kind === 'bell') return out + epicView();
     const prog = progressOverlay();
     if (prog) return out + prog;
@@ -1629,7 +1834,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar, Esc para el menú.' : 'Controls: click or tap to walk, WASD or arrows, E to use, Esc for the menu.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v1.7 · LM3Games</p>`;
+        <p class="muted small">${tx('disclaimer')} · v1.8 · LM3Games</p>`;
     }
     return `<div class="overlay"><div class="modal opts-modal" role="dialog" aria-modal="true">
         <h2>${tx('settings')}</h2>

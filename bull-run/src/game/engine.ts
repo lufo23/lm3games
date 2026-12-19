@@ -2,6 +2,7 @@
 // cobra gastos y genera noticias. No sabe nada de la pantalla.
 
 import { addXp, levelPayBonus } from './progress';
+import { checkAlerts, closeCandle, loanInterest, matureTerms, maybeOfferIpo, maybeOfferTrade, resolveIpos, termsValue } from './invest';
 import { dailySuspicion, getCaught, luxuryUpkeep, payFirm } from './wallst';
 import {
   FURNITURE_SLOTS, JOBS, HOME_BY_ID, COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, COFFEE_PER_DAY, COFFEE_PRICE, FIRST_WEEKDAY, GROUPS, MEAL_PRICE, SLEEP_FROM, SLEEP_UNTIL, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
@@ -76,7 +77,7 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     activity: null,
     shifts: 0,
     tutorial: 0,
-    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false, missions: 0, outings: 0, gigs: 0, paydays: 0, bestMult: 0, hospital: 0, maxWorth: 0, profit: 0, dividends: 0, casesOpened: 0, caught: 0 },
+    stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false, missions: 0, outings: 0, gigs: 0, paydays: 0, bestMult: 0, hospital: 0, maxWorth: 0, profit: 0, dividends: 0, casesOpened: 0, caught: 0, interest: 0 },
     chapter: 0,
     region: 'na',
     priceIndex: 1,
@@ -119,6 +120,14 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     learned: [],
     inbox: [],
     bestStage: 0,
+    favs: [],
+    alerts: [],
+    ipoOffer: null,
+    ipos: [],
+    tradeDay: -1,
+    tradeUsed: -1,
+    loan: 0,
+    terms: [],
     luxury: [],
     fame: 0,
     suspicion: 0,
@@ -161,7 +170,7 @@ export function portfolioValue(s: GameState): number {
 }
 
 export function netWorth(s: GameState): number {
-  return s.cash + s.savings + portfolioValue(s) + homeValue(s) - s.debt;
+  return s.cash + s.savings + termsValue(s) + portfolioValue(s) + homeValue(s) - s.debt - s.loan;
 }
 
 export function stageIndex(worth: number): number {
@@ -350,6 +359,10 @@ export function tick(s: GameState) {
   if (s.tick % 6 === 0) {
     checkUnlocks(s);
     checkChapter(s);
+    for (const a of checkAlerts(s)) {
+      const d = STOCK_BY_ID[a.id];
+      notify(s, { kind: 'info', text: { es: `🔔 Alerta: ${d.name.es} llegó a $${a.price}`, en: `🔔 Alert: ${d.name.en} reached $${a.price}` } });
+    }
     s.stats.maxWorth = Math.max(s.stats.maxWorth, netWorth(s));
     if (s.debt > BANKRUPT_DEBT) goBankrupt(s);
   }
@@ -388,6 +401,7 @@ function endOfDay(s: GameState) {
 
   for (const d of STOCKS) {
     const st = s.stocks[d.id];
+    closeCandle(s, d.id);
     st.history.push(st.price);
     if (st.history.length > 120) st.history.shift();
     st.intraday = [st.price];
@@ -398,6 +412,7 @@ function endOfDay(s: GameState) {
     const i = s.savings * ((SAVINGS_RATE * regionOf(s.region).bank) / DAYS_PER_YEAR);
     s.savings += i;
     s.week.interest += i;
+    s.stats.interest += i;
   }
   let div = 0;
   for (const [id, h] of Object.entries(s.holdings)) {
@@ -443,6 +458,20 @@ function endOfDay(s: GameState) {
     }
   }
   s.loans = s.loans.filter((x) => x.day > day);
+  // Salidas a bolsa, trading rápido y plazos fijos.
+  for (const r of resolveIpos(s, () => rand(s))) {
+    const up = r.back >= r.cost;
+    addNews(s, 'life', up ? 'good' : 'bad', { es: `${r.icon} ${r.name.es} salió a bolsa: tus $${r.cost} ahora valen $${r.back}`, en: `${r.icon} ${r.name.en} went public: your $${r.cost} is now $${r.back}` });
+    notify(s, { kind: up ? 'good' : 'bad', title: { es: up ? '¡Salida a bolsa exitosa!' : 'La salida a bolsa salió mal', en: up ? 'Great IPO!' : 'The IPO went badly' }, text: {
+      es: `${r.icon} ${r.name.es} empezó a cotizar. Pusiste $${r.cost} y recibes $${r.back} (${up ? '+' : ''}${Math.round((r.back / r.cost - 1) * 100)}%).`,
+      en: `${r.icon} ${r.name.en} started trading. You put in $${r.cost} and get $${r.back} (${up ? '+' : ''}${Math.round((r.back / r.cost - 1) * 100)}%).`,
+    } });
+  }
+  if (s.ipoOffer && s.ipoOffer.until < day) s.ipoOffer = null;
+  maybeOfferIpo(s, () => rand(s));
+  maybeOfferTrade(s, () => rand(s));
+  const matured = matureTerms(s);
+  if (matured > 0) notify(s, { kind: 'good', text: { es: `Tu plazo fijo venció: pasaron $${Math.round(matured)} a tu ahorro.`, en: `Your term deposit matured: $${Math.round(matured)} moved to savings.` } });
   // Sospecha de las autoridades por tratos turbios.
   const sus = dailySuspicion(s, () => rand(s));
   if (sus === 'warning') {
@@ -548,6 +577,8 @@ function endOfWeek(s: GameState) {
   // Contactos.
   s.contacts += EXPENSE_CATS.reduce((t, c) => t + (expenseOpt(s, c).contacts ?? 0), 0);
   s.contacts += Math.floor(s.fame / 25);
+  // Préstamo para invertir: su interés crece cada semana.
+  const li = loanInterest(s);
   // Tu firma de corredores.
   const firmProfit = s.firm ? payFirm(s, () => rand(s)) : 0;
   if (s.firm) {
@@ -575,6 +606,7 @@ function endOfWeek(s: GameState) {
   if (debt0 > 0 && s.debt < debt0) lines.push([`Pagaste deuda: ${mm(debt0 - s.debt)}`, `Debt paid: ${mm(debt0 - s.debt)}`]);
   if (s.debt > debt0 + 0.5) lines.push([`Nueva deuda: ${mm(s.debt - debt0)}`, `New debt: ${mm(s.debt - debt0)}`]);
   if (s.firm) lines.push([`Tu firma: ${firmProfit >= 0 ? '+' : '-'}${mm(Math.abs(firmProfit))}`, `Your firm: ${firmProfit >= 0 ? '+' : '-'}${mm(Math.abs(firmProfit))}`]);
+  if (li > 0) lines.push([`Interés del préstamo: +${mm(li)} (debes ${mm(s.loan)})`, `Loan interest: +${mm(li)} (you owe ${mm(s.loan)})`]);
   if (luxuryUpkeep(s) > 0) lines.push([`Mantenimiento de lujos: -${mm(luxuryUpkeep(s))}`, `Luxury upkeep: -${mm(luxuryUpkeep(s))}`]);
   lines.push([`Efectivo: ${mm(cash0)} → ${mm(s.cash)}`, `Cash: ${mm(cash0)} → ${mm(s.cash)}`]);
   notify(s, { kind: s.cash >= cash0 ? 'good' : 'bad', title: { es: 'Cierre de la semana', en: 'End of the week' }, text: { es: lines.map((l) => l[0]).join(' · '), en: lines.map((l) => l[1]).join(' · ') } });
