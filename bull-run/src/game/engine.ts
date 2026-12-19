@@ -2,7 +2,7 @@
 // cobra gastos y genera noticias. No sabe nada de la pantalla.
 
 import {
-  COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, COFFEE_PER_DAY, COFFEE_PRICE, FIRST_WEEKDAY, GROUPS, MEAL_PRICE, SLEEP_FROM, SLEEP_UNTIL, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
+  HOME_BY_ID, COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, COFFEE_PER_DAY, COFFEE_PRICE, FIRST_WEEKDAY, GROUPS, MEAL_PRICE, SLEEP_FROM, SLEEP_UNTIL, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
   RUMORS_DOWN, RUMORS_UP, SECTORS, SECTOR_NEWS, STAGES, STOCKS, STOCK_BY_ID,
 } from './data';
 import { EVENTS as LIFE_EVENTS, EVENT_BY_ID } from './events';
@@ -715,6 +715,9 @@ export function activityDef(s: GameState, kind: ActivityKind): ActivityDef {
     case 'study': return { ticks: 12, fast: true, label: { es: 'Estudiando', en: 'Studying' } };
     case 'pc': return { ticks: 1_000_000, fast: false, label: { es: 'Usando la PC', en: 'Using the PC' } };
     case 'coffee': return { ticks: 1, fast: false, label: { es: 'Tomando café', en: 'Having coffee' } };
+    case 'shower': return { ticks: 3, fast: false, label: { es: 'Duchándote', en: 'Showering' } };
+    case 'relax': return { ticks: 6, fast: false, label: { es: 'Descansando en el balcón', en: 'Relaxing on the balcony' } };
+    case 'gym': return { ticks: 6, fast: false, label: { es: 'Haciendo ejercicio', en: 'Working out' } };
     case 'hospital': return { ticks: TICKS_PER_DAY * 2, fast: true, label: { es: 'En el hospital', en: 'In hospital' } };
     case 'out': {
       const o = OUTING_BY_ID[s.outing ?? ''];
@@ -733,6 +736,9 @@ export function startActivity(s: GameState, kind: ActivityKind): Result {
   }
   if (kind === 'study' && !s.studying) return { ok: false, reason: { es: 'Primero inscríbete en un curso desde la PC.', en: 'Enroll in a course from the PC first.' } };
   if (kind === 'study' && n.energy < 15) return { ok: false, reason: { es: 'Estás muy cansado para estudiar.', en: 'Too tired to study.' } };
+  const place = kind === 'shower' ? 'shower' : kind === 'relax' ? 'balcony' : kind === 'gym' ? 'gym' : null;
+  if (place && !homeHas(s, place)) return { ok: false, reason: { es: 'Tu casa no tiene eso. Múdate a una más grande.', en: "Your home doesn't have that. Move to a bigger one." } };
+  if (kind === 'gym' && n.energy < 20) return { ok: false, reason: { es: 'Estás muy cansado para hacer ejercicio.', en: 'Too tired to work out.' } };
   if (kind === 'eat' && n.hunger > 95) return { ok: false, reason: { es: 'No tienes hambre.', en: "You're not hungry." } };
   if ((kind === 'sleep' || kind === 'nap') && n.energy > 90) return { ok: false, reason: { es: 'No tienes sueño.', en: "You're not sleepy." } };
   if (kind === 'sleep' && !isNight(s)) return { ok: false, reason: { es: 'Solo puedes dormir de noche (de 20:00 a 5:00). De día puedes tomar una siesta pagada.', en: 'You can only sleep at night (20:00 to 5:00). During the day you can take a paid nap.' } };
@@ -777,6 +783,33 @@ export function startActivity(s: GameState, kind: ActivityKind): Result {
 
 let leftovers = false;
 
+export function homeOf(s: GameState) {
+  return HOME_BY_ID[s.expenses.housing] ?? HOME_BY_ID.parents;
+}
+
+export function homeHas(s: GameState, place: string): boolean {
+  return (homeOf(s).places as string[]).includes(place);
+}
+
+/** Mudarse: se paga la primera semana de alquiler por adelantado. */
+export function moveHome(s: GameState, id: string): Result {
+  const opt = EXPENSES.housing.options.find((o) => o.id === id);
+  if (!opt || !HOME_BY_ID[id]) return { ok: false, reason: { es: 'Opción inválida.', en: 'Invalid option.' } };
+  if (s.expenses.housing === id) return ok;
+  if (s.activity && s.activity.kind !== 'pc') return { ok: false, reason: { es: 'Ya estás haciendo algo.', en: 'You are busy.' } };
+  if (s.cash < opt.cost) return { ok: false, reason: { es: `Para mudarte necesitas $${opt.cost} (la primera semana de alquiler).`, en: `To move you need $${opt.cost} (first week of rent).` } };
+  s.cash -= opt.cost;
+  s.week.expenses += opt.cost;
+  s.expenses.housing = id;
+  s.activity = null;
+  addNews(s, 'life', 'good', { es: `¡Te mudaste! Nuevo hogar: ${opt.name.es}`, en: `You moved! New home: ${opt.name.en}` });
+  notify(s, { kind: 'good', title: { es: '¡Casa nueva!', en: 'New home!' }, text: {
+    es: `Ahora vives en: ${opt.name.es}. Te trajiste tus muebles. El alquiler ($${opt.cost} por semana) se paga cada viernes con los gastos.`,
+    en: `You now live in: ${opt.name.en}. You brought your furniture. Rent ($${opt.cost} a week) is paid every Friday with your costs.`,
+  } });
+  return ok;
+}
+
 export function isNight(s: GameState): boolean {
   const m = clockMinutes(s);
   return m >= SLEEP_FROM || m < SLEEP_UNTIL;
@@ -813,6 +846,20 @@ function lifeTick(s: GameState) {
     }
     case 'tv':
       n.fun += 5.5 * power(s, 'sofa') * decoFun;
+      break;
+    case 'shower':
+      n.fun += 3.5;
+      n.health += 0.2;
+      break;
+    case 'relax':
+      n.fun += 3 * decoFun;
+      n.energy += 0.5;
+      break;
+    case 'gym':
+      n.health += 1.3;
+      n.energy -= 0.7;
+      n.fun += 0.8;
+      n.hunger -= 0.3;
       break;
     case 'hospital':
       n.hunger = Math.max(n.hunger, 55);

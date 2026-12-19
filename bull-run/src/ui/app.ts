@@ -3,11 +3,11 @@
 
 import morphdom from 'morphdom';
 import {
-  COFFEE_PER_DAY, COFFEE_PRICE, COURSES, COURSE_BY_ID, DECO, GROUPS, TUTORIAL, WEEKDAYS, EXPENSES, EXPENSE_CATS, FURNITURE, FURNITURE_SLOTS, HAIRS, HAIR_STYLES, JOBS, JOB_BY_ID,
+  HOMES, PLACE_NAME, COFFEE_PER_DAY, COFFEE_PRICE, COURSES, COURSE_BY_ID, DECO, GROUPS, TUTORIAL, WEEKDAYS, EXPENSES, EXPENSE_CATS, FURNITURE, FURNITURE_SLOTS, HAIRS, HAIR_STYLES, JOBS, JOB_BY_ID,
   PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
 } from '../game/data';
 import {
-  activityDef, buy, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
+  activityDef, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
@@ -47,6 +47,10 @@ const OBJ_ACTIONS: Record<ObjId, ActivityKind[]> = {
   sofa: ['tv'],
   desk: ['pc', 'study'],
   door: ['work'],
+  shower: ['shower'],
+  balcony: ['relax'],
+  gym: ['gym'],
+  office: ['study'],
 };
 
 interface UI {
@@ -231,6 +235,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'job': return run(setJob(s, arg));
       case 'furn': return run(buyFurniture(s, arg as FurnitureSlot));
       case 'deco': return run(buyDeco(s, arg));
+      case 'move': return run(moveHome(s, arg));
       case 'expense': {
         const [cat, id] = arg.split(':');
         return run(setExpense(s, cat as ExpenseCat, id));
@@ -417,10 +422,14 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     pc: { es: 'Usar la PC', en: 'Use the PC' },
     out: { es: 'Salir', en: 'Go out' },
     hospital: { es: 'Hospital', en: 'Hospital' },
+    shower: { es: 'Ducharte', en: 'Take a shower' },
+    relax: { es: 'Descansar en el balcón (1 hora)', en: 'Relax on the balcony (1 hour)' },
+    gym: { es: 'Hacer ejercicio (1 hora)', en: 'Work out (1 hour)' },
   };
   const OBJ_NAME: Record<ObjId, { es: string; en: string }> = {
     bed: { es: 'Cama', en: 'Bed' }, kitchen: { es: 'Cocina', en: 'Kitchen' }, sofa: { es: 'Sala', en: 'Living room' },
     desk: { es: 'Escritorio', en: 'Desk' }, door: { es: 'Puerta', en: 'Door' },
+    shower: { es: 'Baño', en: 'Bathroom' }, balcony: { es: 'Balcón', en: 'Balcony' }, gym: { es: 'Gimnasio', en: 'Gym' }, office: { es: 'Oficina', en: 'Office' },
   };
 
   function actionArea() {
@@ -442,6 +451,9 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
           if (k === 'work') sub = es() ? `Gana de ${m(shiftPay(s) * 0.6, 0)} a ${m(shiftPay(s) * 1.5, 0)} según lo hagas` : `Earn ${m(shiftPay(s) * 0.6, 0)} to ${m(shiftPay(s) * 1.5, 0)} depending on how you do`;
           if (k === 'coffee') sub = s.coffeeToday >= COFFEE_PER_DAY ? (es() ? 'Ya tomaste 3 hoy' : 'You had 3 today') : (es() ? `+Energía · ${COFFEE_PER_DAY - s.coffeeToday} de ${COFFEE_PER_DAY} hoy` : `+Energy · ${COFFEE_PER_DAY - s.coffeeToday} of ${COFFEE_PER_DAY} left today`);
           if (k === 'study') sub = s.studying ? `${esc(COURSE_BY_ID[s.studying.id].name[L()])} · ${s.studying.progress.toFixed(1)}/${courseHours(s.studying.id)} h` : (es() ? 'Inscríbete en un curso desde la PC' : 'Enroll in a course from the PC');
+          if (k === 'shower') sub = es() ? '+ánimo, +un poco de salud' : '+mood, +a bit of health';
+          if (k === 'relax') sub = es() ? '+ánimo, +energía' : '+mood, +energy';
+          if (k === 'gym') sub = es() ? '+salud, cansa un poco' : '+health, a bit tiring';
           if (k === 'pc') sub = es() ? 'Bolsa, banco, trabajo, gastos y tienda' : 'Stocks, bank, work, expenses and shop';
           if (k === 'eat') sub = s.cash >= mealPrice(s) ? `-${m(mealPrice(s), 0)} · ${esc(EXPENSES.food.options.find((o) => o.id === s.expenses.food)!.name[L()])}` : (es() ? 'Sin dinero: comerás sobras' : 'No money: you will eat leftovers');
           if (k === 'sleep') sub = isNight(s) ? (es() ? 'Recupera toda tu energía' : 'Restore all your energy') : (es() ? 'Solo de noche (20:00 a 5:00)' : 'Night only (20:00 to 5:00)');
@@ -506,8 +518,23 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     }
   }
 
+  function homeCard() {
+    const cur = s.expenses.housing;
+    const idx = HOMES.findIndex((h) => h.id === cur);
+    const opts = EXPENSES.housing.options;
+    return `<div class="card wide"><h2>${es() ? 'Tu casa' : 'Your home'}</h2>
+      <p class="muted small">${es() ? 'Al mudarte pagas la primera semana de alquiler. Después se cobra cada viernes con los gastos. Te llevas tus muebles.' : 'When you move you pay the first week of rent. After that it is charged every Friday with your costs. Your furniture comes with you.'}</p>
+      <ul class="opts">${HOMES.map((h, i) => {
+        if (i > idx + 1) return '';
+        const o = opts.find((x) => x.id === h.id)!;
+        const places = h.places.map((pl) => PLACE_NAME[pl][L()]).join(' · ');
+        return `<li class="${h.id === cur ? 'cur' : ''}"><div><b>${esc(o.name[L()])}</b><span class="muted small">${o.cost ? `${m(o.cost, 0)} ${es() ? 'por semana' : 'a week'}` : (es() ? 'Gratis' : 'Free')} · ${h.w}×${h.h}${places ? ` · ${esc(places)}` : ''}</span><span class="muted small">${esc(o.note[L()])}</span></div>
+          ${h.id === cur ? `<span class="pill">${tx('current')}</span>` : `<button class="btn sm" data-act="move" data-arg="${h.id}" ${s.cash < o.cost ? 'disabled' : ''}>${i > idx ? (es() ? 'Mudarme' : 'Move') : (es() ? 'Volver' : 'Go back')}</button>`}</li>`;
+      }).join('')}</ul></div>`;
+  }
+
   function shopView() {
-    return `<section class="grid">
+    return `<section class="grid">${homeCard()}
       ${FURNITURE_SLOTS.map((slot) => {
         const f = FURNITURE[slot];
         const lvl = s.furniture[slot];

@@ -1,17 +1,16 @@
 // La casa en vista isométrica: dibuja el cuarto, los muebles y al personaje,
 // y maneja el movimiento (clic/toque, WASD y joystick).
 
-import { clockMinutes } from '../game/engine';
+import { clockMinutes, homeOf } from '../game/engine';
 import type { ActivityKind, GameState } from '../game/types';
 import { drawAvatar } from './avatar';
 
-const N = 8; // el cuarto mide 8 x 8 baldosas
 const TW = 64; // ancho de una baldosa en pantalla
 const TH = 32;
 const WALL = 150;
 const SPEED = 3.2; // baldosas por segundo
 
-export type ObjId = 'bed' | 'desk' | 'kitchen' | 'sofa' | 'door';
+export type ObjId = 'bed' | 'desk' | 'kitchen' | 'sofa' | 'door' | 'shower' | 'balcony' | 'gym' | 'office';
 
 interface Obj {
   id: ObjId;
@@ -29,6 +28,27 @@ const OBJS: Obj[] = [
   { id: 'door', tiles: [], use: [0, 0] },
 ];
 
+/** Lugares extra según la casa. */
+function objsOf(s: GameState): Obj[] {
+  const h = homeOf(s);
+  const out = [...OBJS];
+  if (h.places.includes('shower')) out.push({ id: 'shower', tiles: [[9, 0]], use: [8, 0] });
+  if (h.places.includes('balcony')) out.push({ id: 'balcony', tiles: [[h.w - 1, h.h - 1]], use: [h.w - 2, h.h - 1] });
+  if (h.places.includes('gym')) out.push({ id: 'gym', tiles: [[11, 4], [11, 5]], use: [10, 4] });
+  if (h.places.includes('office')) out.push({ id: 'office', tiles: [[10, 0], [11, 0]], use: [10, 1] });
+  return out;
+}
+
+/** Zona del piso para pintarla distinta. */
+function zoneOf(s: GameState, x: number, y: number): 'bath' | 'balcony' | 'gym' | 'office' | null {
+  const h = homeOf(s);
+  if (h.places.includes('shower') && x >= 8 && x <= 9 && y <= 1) return 'bath';
+  if (h.places.includes('office') && x >= 10 && y <= 1) return 'office';
+  if (h.places.includes('gym') && x >= 10 && y >= 3 && y <= 5) return 'gym';
+  if (h.places.includes('balcony') && x >= h.w - 2 && y >= h.h - 2) return 'balcony';
+  return null;
+}
+
 const DECO_TILES: Record<string, [number, number] | null> = {
   plant: [7, 7],
   lamp: [5, 0],
@@ -40,6 +60,7 @@ const DECO_TILES: Record<string, [number, number] | null> = {
 /** Qué mueble se usa para cada actividad. */
 export const ACTIVITY_OBJ: Record<ActivityKind, ObjId> = {
   sleep: 'bed', nap: 'bed', eat: 'kitchen', tv: 'sofa', work: 'door', study: 'desk', pc: 'desk', coffee: 'kitchen', out: 'door', hospital: 'door',
+  shower: 'shower', relax: 'balcony', gym: 'gym',
 };
 
 export interface SceneApi {
@@ -77,14 +98,17 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
 
   function blockedSet(s: GameState) {
     const b = new Set<string>();
-    for (const o of OBJS) for (const [x, y] of o.tiles) b.add(`${x},${y}`);
+    for (const o of objsOf(s)) for (const [x, y] of o.tiles) b.add(`${x},${y}`);
     for (const id of s.deco) {
       const t = DECO_TILES[id];
       if (t) b.add(`${t[0]},${t[1]}`);
     }
     return b;
   }
-  const free = (b: Set<string>, x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N && !b.has(`${x},${y}`);
+  const free = (b: Set<string>, x: number, y: number) => {
+    const h = homeOf(getState());
+    return x >= 0 && y >= 0 && x < h.w && y < h.h && !b.has(`${x},${y}`);
+  };
 
   /** Camino más corto entre baldosas (8 direcciones, sin cortar esquinas). */
   function findPath(from: [number, number], to: [number, number]): [number, number][] {
@@ -131,7 +155,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     const sy = ev.clientY - r.top;
     const hit = hitObject(sx, sy);
     if (hit) {
-      const o = OBJS.find((x) => x.id === hit)!;
+      const o = objsOf(getState()).find((x) => x.id === hit)!;
       goTo(o.use, o.id);
       return;
     }
@@ -159,7 +183,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     // Busca también un poco "detrás" para muebles altos.
     for (let up = 0; up <= 3; up += 0.5) {
       const tt = toTile(sx, sy + up * TH * view.scale);
-      for (const o of OBJS) {
+      for (const o of objsOf(getState())) {
         for (const [x, y] of o.tiles) if (Math.floor(tt.x) === x && Math.floor(tt.y) === y) return o.id;
       }
     }
@@ -240,7 +264,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
 
   function nearby(): ObjId | null {
     let best: ObjId | null = null, bd = 0.9;
-    for (const o of OBJS) {
+    for (const o of objsOf(getState())) {
       const d = Math.hypot(o.use[0] + 0.5 - player.x, o.use[1] + 0.5 - player.y);
       if (d < bd) { bd = d; best = o.id; }
     }
@@ -256,9 +280,12 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
       canvas.height = Math.round(h * dpr);
     }
     // En pantallas angostas se recortan un poco las esquinas para ver la casa más grande.
-    const roomW = w < 600 ? N * TW * 0.94 : N * TW + 40, roomH = N * TH + WALL + 40;
+    const home = homeOf(getState());
+    const span = (home.w + home.h) / 2;
+    const roomW = w < 600 ? span * TW * (home.w > 8 ? 1 : 0.94) : span * TW + 40, roomH = span * TH + WALL + 40;
     const scale = Math.min(w / roomW, h / roomH) * 1.0;
-    view = { scale, ox: w / 2, oy: (h - (N * TH + WALL) * scale) / 2 + WALL * scale };
+    const cx = ((home.w - home.h) * TW) / 4;
+    view = { scale, ox: w / 2 - cx * scale, oy: (h - (span * TH + WALL) * scale) / 2 + WALL * scale };
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -334,14 +361,27 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
 
   function drawRoom(s: GameState, night: number) {
     // Paredes
-    poly([toScreen(0, 0), toScreen(0, N), toScreen(0, N, WALL), toScreen(0, 0, WALL)], '#f1dfc0');
-    poly([toScreen(0, 0), toScreen(N, 0), toScreen(N, 0, WALL), toScreen(0, 0, WALL)], '#e6cda4');
+    const home = homeOf(s);
+    const W = home.w, H = home.h;
+    poly([toScreen(0, 0), toScreen(0, H), toScreen(0, H, WALL), toScreen(0, 0, WALL)], home.walls[0]);
+    poly([toScreen(0, 0), toScreen(W, 0), toScreen(W, 0, WALL), toScreen(0, 0, WALL)], home.walls[1]);
     // Zócalo
-    wallL(0, N, 0, 10, '#b98a5c');
-    wallR(0, N, 0, 10, '#a77a4e');
+    wallL(0, H, 0, 10, '#b98a5c');
+    wallR(0, W, 0, 10, '#a77a4e');
     // Borde superior
-    wallL(0, N, WALL - 6, WALL, '#d9c29b');
-    wallR(0, N, WALL - 6, WALL, '#cdb58c');
+    wallL(0, H, WALL - 6, WALL, shade(home.walls[0], -10));
+    wallR(0, W, WALL - 6, WALL, shade(home.walls[1], -10));
+    // Azulejos del baño en la pared
+    if (home.places.includes('shower')) {
+      wallR(8, 10, 10, 95, '#e0f2fe');
+      for (let i = 0; i < 4; i++) wallR(8, 10, 10 + i * 21, 11 + i * 21, '#bae6fd');
+    }
+    // Ventana grande del balcón
+    if (home.places.includes('balcony')) {
+      const sky2 = night > 0.5 ? '#1b2340' : night > 0.15 ? '#f29b6b' : '#8fd3ff';
+      wallL(H - 2.6, H - 0.4, 20, 125, '#ffffff');
+      wallL(H - 2.5, H - 0.5, 26, 119, sky2);
+    }
 
     // Ventana en la pared derecha
     const sky = night > 0.5 ? '#1b2340' : night > 0.15 ? '#f29b6b' : '#8fd3ff';
@@ -385,9 +425,12 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     wallR(5.5, 6.3, 86, 112, '#7cc4a4');
 
     // Piso de madera
-    for (let x = 0; x < N; x++) {
-      for (let y = 0; y < N; y++) {
-        const c = (x + y) % 2 ? '#d29a63' : '#cb9159';
+    const ZONE_FLOOR = { bath: ['#f8fafc', '#dbeafe'], balcony: ['#9ca3af', '#a8b0bb'], gym: ['#374151', '#3f4a5a'], office: ['#7c3aed', '#6d28d9'] } as const;
+    for (let x = 0; x < W; x++) {
+      for (let y = 0; y < H; y++) {
+        const z = zoneOf(s, x, y);
+        const pal = z ? ZONE_FLOOR[z] : home.floor;
+        const c = (x + y) % 2 ? pal[0] : pal[1];
         poly([toScreen(x, y), toScreen(x + 1, y), toScreen(x + 1, y + 1), toScreen(x, y + 1)], c, 'rgba(120,70,30,0.18)');
       }
     }
@@ -532,6 +575,89 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
       },
     });
 
+    const home = homeOf(s);
+    // Baño: ducha con mampara e inodoro
+    if (home.places.includes('shower')) {
+      out.push({
+        depth: 9 + 0 + 1 + 1 - 1.4,
+        draw: () => {
+          box(9.05, 0.05, 0.9, 0.9, 6, '#e2e8f0', '#cbd5e1', '#d6dee8');
+          box(9.05, 0.05, 0.05, 0.9, 120, 'rgba(186,230,253,0.5)', 'rgba(186,230,253,0.35)', 'rgba(186,230,253,0.45)', 6);
+          box(9.5, 0.1, 0.1, 0.1, 10, '#94a3b8', '#64748b', '#7c8aa0', 110);
+          if (act === 'shower') {
+            g.fillStyle = 'rgba(147,197,253,0.8)';
+            for (let i = 0; i < 12; i++) {
+              const p = toScreen(9.3 + ((i * 37) % 5) / 10, 0.3 + ((i * 13) % 5) / 10, 100 - ((time * 160 + i * 23) % 90));
+              g.fillRect(p.x, p.y, 2 * view.scale, 6 * view.scale);
+            }
+            const st = toScreen(9.5, 0.5, 130 + Math.sin(time * 2) * 6);
+            g.fillStyle = 'rgba(255,255,255,0.5)';
+            g.beginPath();
+            g.arc(st.x, st.y, 18 * view.scale, 0, Math.PI * 2);
+            g.fill();
+          }
+          box(8.15, 1.25, 0.5, 0.55, 24, '#f8fafc', '#e2e8f0', '#edf2f7');
+          box(8.15, 1.25, 0.15, 0.55, 46, '#f8fafc', '#e2e8f0', '#edf2f7');
+        },
+      });
+    }
+    // Oficina: librero grande y sillón de lectura
+    if (home.places.includes('office')) {
+      out.push({
+        depth: 10 + 0 + 2 + 1 - 1.4,
+        draw: () => {
+          box(10.05, 0.05, 1.9, 0.6, 130, '#6b3f26', '#4f2e1c', '#5d3621');
+          for (let r = 0; r < 4; r++) {
+            ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6'].forEach((c, i) => {
+              if ((i + r) % 3 === 0) return;
+              box(10.15 + i * 0.28, 0.1, 0.2, 0.4, 22, c, shade(c, -25), shade(c, -12), 8 + r * 30);
+            });
+          }
+          const lamp = toScreen(11.4, 1.3, 0);
+          void lamp;
+          box(11.1, 1.2, 0.7, 0.7, 26, '#7c2d12', '#5b210d', '#6b2810');
+          box(11.6, 1.2, 0.2, 0.7, 55, '#7c2d12', '#5b210d', '#6b2810');
+        },
+      });
+    }
+    // Gimnasio: caminadora y pesas
+    if (home.places.includes('gym')) {
+      out.push({
+        depth: 11 + 4 + 1 + 2 - 1.4,
+        draw: () => {
+          box(11.05, 3.9, 0.9, 1.9, 14, '#111827', '#0b1220', '#1f2937');
+          const belt = act === 'gym' ? `hsl(0,0%,${20 + ((time * 400) % 20)}%)` : '#1f2937';
+          box(11.15, 4.0, 0.7, 1.6, 2, belt, belt, belt, 14);
+          box(11.1, 3.9, 0.1, 0.1, 80, '#6b7280', '#4b5563', '#555f6d', 14);
+          box(11.8, 3.9, 0.1, 0.1, 80, '#6b7280', '#4b5563', '#555f6d', 14);
+          box(11.1, 3.9, 0.8, 0.25, 8, '#374151', '#1f2937', '#2b3646', 94);
+          box(10.2, 3.15, 0.25, 0.25, 12, '#ef4444', '#b91c1c', '#dc2626');
+          box(10.6, 3.15, 0.25, 0.25, 12, '#ef4444', '#b91c1c', '#dc2626');
+        },
+      });
+    }
+    // Balcón: baranda, silla y plantas
+    if (home.places.includes('balcony')) {
+      const bx = home.w - 2, by = home.h - 2;
+      out.push({
+        depth: bx + by + 3.5,
+        draw: () => {
+          box(bx + 1.15, by + 1.15, 0.7, 0.7, 20, '#f59e0b', '#d97706', '#ea8a0c');
+          box(bx + 1.7, by + 1.15, 0.15, 0.7, 50, '#f59e0b', '#d97706', '#ea8a0c');
+          box(bx + 0.1, by + 1.4, 0.45, 0.45, 18, '#a0522d', '#7a3d21', '#8b4726');
+          leaf(toScreen(bx + 0.32, by + 1.62, 34));
+        },
+      });
+      out.push({
+        depth: bx + by + 4.5,
+        draw: () => {
+          const rail = '#e5e7eb';
+          box(bx, by + 1.95, 2, 0.05, 40, rail, shade(rail, -20), shade(rail, -10));
+          box(bx + 1.95, by, 0.05, 2, 40, rail, shade(rail, -20), shade(rail, -10));
+        },
+      });
+    }
+
     // Decoración
     if (s.deco.includes('plant')) out.push({ depth: 7 + 7 + 1, draw: () => { box(7.25, 7.25, 0.5, 0.5, 22, '#a0522d', '#7a3d21', '#8b4726'); leaf(toScreen(7.5, 7.5, 40)); } });
     if (s.deco.includes('lamp')) out.push({
@@ -585,16 +711,20 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     let px = player.x, py = player.y, sitting = false, left = player.left, facing = player.facing;
     if (act === 'tv') { px = 3.55; py = 3; sitting = true; left = true; facing = 'front'; }
     if (act === 'pc' || act === 'study') { px = 3.6; py = 1.4; sitting = true; left = false; facing = 'back'; }
+    if (act === 'study' && player.x >= 9.5 && homeOf(s).places.includes('office')) { px = 11.45; py = 1.55; left = true; facing = 'front'; }
     if (act === 'eat') { left = false; facing = 'back'; }
-    const busy = !!act && act !== 'pc';
+    if (act === 'shower') { px = 9.5; py = 0.55; facing = 'front'; }
+    if (act === 'relax') { const h = homeOf(s); px = h.w - 0.55; py = h.h - 0.5; sitting = true; left = true; facing = 'front'; }
+    if (act === 'gym') { px = 11.5; py = 4.7; facing = 'back'; left = true; }
+    const busy = !!act && act !== 'pc' && act !== 'gym';
     return {
       depth: px + py + (sitting ? 0.2 : 0),
       draw: () => {
         const p = toScreen(px, py);
         g.save();
-        g.translate(p.x, p.y);
+        g.translate(p.x, p.y - (act === 'gym' ? 14 * view.scale : 0));
         g.scale(view.scale, view.scale);
-        drawAvatar(g, s.avatar, 0, 0, { left, facing, step: busy ? 0 : player.step, sitting });
+        drawAvatar(g, s.avatar, 0, 0, { left, facing, step: act === 'gym' ? time * 14 : busy ? 0 : player.step, sitting });
         g.restore();
       },
     };
@@ -609,14 +739,22 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   }
 
   let lastAct: ActivityKind | undefined;
+  let lastHome = '';
   function render(dt: number) {
     time += dt;
     const s = getState();
     // Con piloto automático el personaje aparece junto al mueble que usa.
+    if (homeOf(s).id !== lastHome) {
+      lastHome = homeOf(s).id;
+      player.x = 3.5;
+      player.y = 5.5;
+      path = [];
+      target = null;
+    }
     const nowAct = s.activity?.kind;
     if (nowAct !== lastAct) {
       if (nowAct && s.autopilot && nowAct !== 'pc') {
-        const o = OBJS.find((x) => x.id === ACTIVITY_OBJ[nowAct])!;
+        const o = objsOf(s).find((x) => x.id === ACTIVITY_OBJ[nowAct]) ?? OBJS[0];
         player.x = o.use[0] + 0.5;
         player.y = o.use[1] + 0.5;
         path = [];
@@ -660,7 +798,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     render,
     setJoystick: (x, y) => { joy.x = x; joy.y = y; if (x || y) { path = []; target = null; } },
     nearby,
-    walkTo: (id) => { const o = OBJS.find((x) => x.id === id)!; goTo(o.use, id); },
+    walkTo: (id) => { const o = objsOf(getState()).find((x) => x.id === id); if (o) goTo(o.use, id); },
     playerScreen: () => toScreen(player.x, player.y, 70),
     moving: () => player.step > 0,
   };

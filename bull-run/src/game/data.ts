@@ -189,10 +189,10 @@ export const EXPENSES: Record<ExpenseCat, { name: T; options: ExpenseOpt[] }> = 
   housing: {
     name: { es: 'Vivienda', en: 'Housing' },
     options: [
-      { id: 'parents', cost: 0, well: 0, name: { es: 'Casa de tus padres', en: "Parents' house" }, note: { es: 'Gratis, pero sin espacio para estudiar.', en: 'Free, but no room to study.' } },
-      { id: 'room', cost: 60, well: 5, study: 0.1, name: { es: 'Cuarto alquilado', en: 'Rented room' }, note: { es: '+5 bienestar, estudias 10% más rápido.', en: '+5 wellbeing, study 10% faster.' } },
-      { id: 'apartment', cost: 180, well: 12, study: 0.25, name: { es: 'Departamento', en: 'Apartment' }, note: { es: '+12 bienestar, estudias 25% más rápido.', en: '+12 wellbeing, study 25% faster.' } },
-      { id: 'house', cost: 500, well: 20, study: 0.35, contacts: 1, name: { es: 'Casa', en: 'House' }, note: { es: '+20 bienestar, estudio +35%, +1 contacto por semana.', en: '+20 wellbeing, study +35%, +1 contact per week.' } },
+      { id: 'parents', cost: 0, well: 0, name: { es: 'Casa de tus padres', en: "Parents' house" }, note: { es: 'Gratis, pero chiquito.', en: 'Free, but tiny.' } },
+      { id: 'room', cost: 60, well: 5, study: 0.1, name: { es: 'Cuarto alquilado', en: 'Rented room' }, note: { es: 'Más espacio y baño con ducha. +5 bienestar, estudias 10% más rápido.', en: 'More room and a shower. +5 wellbeing, study 10% faster.' } },
+      { id: 'apartment', cost: 180, well: 12, study: 0.25, name: { es: 'Departamento', en: 'Apartment' }, note: { es: 'Ducha y balcón. +12 bienestar, estudias 25% más rápido.', en: 'Shower and balcony. +12 wellbeing, study 25% faster.' } },
+      { id: 'house', cost: 500, well: 20, study: 0.35, contacts: 1, name: { es: 'Casa', en: 'House' }, note: { es: 'Ducha, balcón, gimnasio y oficina. +20 bienestar, estudio +35%, +1 contacto por semana.', en: 'Shower, balcony, gym and office. +20 wellbeing, study +35%, +1 contact per week.' } },
     ],
   },
   transport: {
@@ -423,3 +423,33 @@ export const TUTORIAL: T[] = [
   { es: 'En la PC, entra a Mercado y compra tu primera acción.', en: 'On the PC, open Market and buy your first stock.' },
   { es: 'Cuando sea de noche (desde las 20:00), duerme en tu cama.', en: 'When it is night (from 20:00), sleep in your bed.' },
 ];
+
+// ---------- Casas (mudanzas) ----------
+
+export type Place = 'shower' | 'balcony' | 'gym' | 'office';
+
+export interface HomeDef {
+  /** Igual al id de la opción de vivienda en EXPENSES.housing. */
+  id: string;
+  /** Tamaño en baldosas (ancho x fondo). */
+  w: number;
+  h: number;
+  places: Place[];
+  walls: [string, string];
+  floor: [string, string];
+}
+
+export const HOMES: HomeDef[] = [
+  { id: 'parents', w: 8, h: 8, places: [], walls: ['#f1dfc0', '#e6cda4'], floor: ['#d29a63', '#cb9159'] },
+  { id: 'room', w: 10, h: 8, places: ['shower'], walls: ['#d6e6f2', '#c3d7e6'], floor: ['#b9a58f', '#b09b84'] },
+  { id: 'apartment', w: 10, h: 10, places: ['shower', 'balcony'], walls: ['#f3f4f6', '#e5e7eb'], floor: ['#e0c49a', '#d8ba8e'] },
+  { id: 'house', w: 12, h: 10, places: ['shower', 'balcony', 'gym', 'office'], walls: ['#dfe9d8', '#cfdcc5'], floor: ['#9a6a45', '#8f603d'] },
+];
+export const HOME_BY_ID = Object.fromEntries(HOMES.map((h) => [h.id, h])) as Record<string, HomeDef>;
+
+export const PLACE_NAME: Record<Place, T> = {
+  shower: { es: 'Baño con ducha (+ánimo)', en: 'Bathroom with shower (+mood)' },
+  balcony: { es: 'Balcón (+ánimo, +energía)', en: 'Balcony (+mood, +energy)' },
+  gym: { es: 'Gimnasio (+salud)', en: 'Gym (+health)' },
+  office: { es: 'Oficina (estudias más rápido)', en: 'Office (study faster)' },
+};

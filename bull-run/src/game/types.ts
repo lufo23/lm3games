@@ -75,7 +75,7 @@ export interface Scheduled {
 }
 
 export type FurnitureSlot = 'bed' | 'kitchen' | 'sofa' | 'desk';
-export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out' | 'hospital';
+export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out' | 'hospital' | 'shower' | 'relax' | 'gym';
 
 export interface Needs {
   hunger: number;
