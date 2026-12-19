@@ -222,6 +222,11 @@ export interface GameState {
   inbox: Notice[];
   /** Capítulo actual de la historia (0..7; 8 = terminada). */
   chapter: number;
+  /** Continente donde vives (cambia la economía). */
+  region: 'na' | 'eu' | 'as' | 'sa' | 'af';
+  /** Índices de inflación: precios y sueldos (empiezan en 1). */
+  priceIndex: number;
+  payIndex: number;
   /** Ropa comprada (ids de CLOTHES). */
   wardrobe: string[];
   won: boolean;

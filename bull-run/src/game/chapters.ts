@@ -64,7 +64,7 @@ export const CHAPTERS: Chapter[] = [
     goals: [
       { text: { es: 'Ten 5 acciones o más', en: 'Own 5 or more shares' }, progress: (s) => [shares(s), 5] },
       { text: { es: 'Gana $50 vendiendo acciones', en: 'Make $50 selling shares' }, progress: (s) => [Math.max(0, Math.floor(s.stats.profit)), 50] },
-      { text: { es: 'Consigue un trabajo de $180 o más', en: 'Get a $180+ job' }, progress: (s) => [Math.min(pay(s), 180), 180] },
+      { text: { es: 'Trabaja de repartidor en bici o algo mejor', en: 'Work as a bike courier or better' }, progress: (s) => [pay(s) >= 180 ? 1 : 0, 1] },
     ],
     rewardCash: 150,
     rewardText: { es: '$150 y se abren las acciones de riesgo', en: '$150 and risky stocks unlock' },
@@ -74,7 +74,7 @@ export const CHAPTERS: Chapter[] = [
     title: { es: 'Mejor trabajo', en: 'Better job' },
     story: { es: 'Con estudio y contactos se abren puertas. Sube de puesto.', en: 'Study and contacts open doors. Move up.' },
     goals: [
-      { text: { es: 'Consigue un trabajo de $250 o más', en: 'Get a $250+ job' }, progress: (s) => [Math.min(pay(s), 250), 250] },
+      { text: { es: 'Consigue trabajo de cajero o algo mejor', en: 'Get a cashier job or better' }, progress: (s) => [pay(s) >= 250 ? 1 : 0, 1] },
       { text: { es: 'Llega a 10 contactos', en: 'Reach 10 contacts' }, progress: (s) => [s.contacts, 10] },
       { text: { es: 'Termina 2 cursos', en: 'Finish 2 courses' }, progress: (s) => [s.courses.length, 2] },
     ],
@@ -112,7 +112,7 @@ export const CHAPTERS: Chapter[] = [
     goals: [
       { text: { es: 'Patrimonio de $100.000', en: '$100,000 net worth' }, progress: (_s, w) => [Math.floor(w), 100000] },
       { text: { es: 'Múdate a la casa grande', en: 'Move to the big house' }, progress: (s) => [home(s), 3] },
-      { text: { es: 'Consigue un trabajo de $450 o más', en: 'Get a $450+ job' }, progress: (s) => [Math.min(pay(s), 450), 450] },
+      { text: { es: 'Consigue trabajo de asistente o algo mejor', en: 'Get an assistant job or better' }, progress: (s) => [pay(s) >= 450 ? 1 : 0, 1] },
     ],
     rewardCash: 5000,
     rewardText: { es: '$5.000', en: '$5,000' },

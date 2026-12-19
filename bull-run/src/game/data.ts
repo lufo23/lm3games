@@ -299,6 +299,10 @@ export const LESSONS: Record<string, { title: T; text: T }> = {
     title: { es: 'Comisión', en: 'Fee' },
     text: { es: 'Cada compra o venta cuesta $1. Comprar y vender muy seguido se come tus ganancias.', en: 'Each buy or sell costs $1. Trading too often eats your profits.' },
   },
+  inflation: {
+    title: { es: 'Inflación', en: 'Inflation' },
+    text: { es: 'Cuando los precios suben, tu dinero compra menos. Si tu sueldo sube más lento que los precios, te alcanza para menos cada semana. Por eso conviene invertir: el dinero quieto pierde valor.', en: 'When prices rise, your money buys less. If your pay rises slower than prices, it covers less each week. That is why investing helps: idle money loses value.' },
+  },
   dividend: {
     title: { es: 'Dividendo', en: 'Dividend' },
     text: { es: 'Algunas empresas reparten parte de sus ganancias a sus accionistas. Te pagan solo por tener la acción.', en: 'Some companies share profits with shareholders. You get paid just for holding the stock.' },

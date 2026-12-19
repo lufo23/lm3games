@@ -7,12 +7,13 @@ import {
   LESSONS, PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
 } from '../game/data';
 import {
-  activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyCloth, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
+  activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyCloth, optCost, jobPay, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { EVENT_BY_ID } from '../game/events';
 import { CHAPTERS, goalDone } from '../game/chapters';
+import { REGIONS, REGION_BY_ID, regionOf } from '../game/regions';
 import { CLOTHES, CLOTH_SLOTS, effectText, outfitEffect } from '../game/clothes';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
 import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
@@ -309,6 +310,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'closeModal': ui.modal = null; break;
       case 'settings': ui.settings = true; ui.confirmNew = false; break;
       case 'pause': ui.pause = true; ui.menu = null; break;
+      case 'region': if (creating()) s.region = (REGION_BY_ID[arg]?.id ?? 'na'); break;
       case 'optTab': ui.optTab = arg as UI['optTab']; ui.confirmNew = false; break;
       case 'bigText': s.settings.bigText = arg === 'big'; applyPrefs(); break;
       case 'joyMode': s.settings.joystick = arg === 'on' ? 'on' : arg === 'off' ? 'off' : 'auto'; applyPrefs(); break;
@@ -618,8 +620,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         if (i > idx + 1) return '';
         const o = opts.find((x) => x.id === h.id)!;
         const places = h.places.map((pl) => PLACE_NAME[pl][L()]).join(' · ');
-        return `<li class="${h.id === cur ? 'cur' : ''}"><div><b>${esc(o.name[L()])}</b><span class="muted small">${o.cost ? `${m(o.cost, 0)} ${es() ? 'por semana' : 'a week'}` : (es() ? 'Gratis' : 'Free')} · ${h.w}×${h.h}${places ? ` · ${esc(places)}` : ''}</span><span class="muted small">${esc(o.note[L()])}</span></div>
-          ${h.id === cur ? `<span class="pill">${tx('current')}</span>` : `<button class="btn sm" data-act="move" data-arg="${h.id}" ${s.cash < o.cost ? 'disabled' : ''}>${i > idx ? (es() ? 'Mudarme' : 'Move') : (es() ? 'Volver' : 'Go back')}</button>`}</li>`;
+        return `<li class="${h.id === cur ? 'cur' : ''}"><div><b>${esc(o.name[L()])}</b><span class="muted small">${o.cost ? `${m(optCost(s, o.cost), 0)} ${es() ? 'por semana' : 'a week'}` : (es() ? 'Gratis' : 'Free')} · ${h.w}×${h.h}${places ? ` · ${esc(places)}` : ''}</span><span class="muted small">${esc(o.note[L()])}</span></div>
+          ${h.id === cur ? `<span class="pill">${tx('current')}</span>` : `<button class="btn sm" data-act="move" data-arg="${h.id}" ${s.cash < optCost(s, o.cost) ? 'disabled' : ''}>${i > idx ? (es() ? 'Mudarme' : 'Move') : (es() ? 'Volver' : 'Go back')}</button>`}</li>`;
       }).join('')}</ul></div>`;
   }
 
@@ -669,6 +671,10 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       <div class="cfields">
         <label for="avname">${es() ? 'Nombre' : 'Name'}</label>
         <input id="avname" maxlength="16" autocomplete="off" value="${esc(ui.nameDraft)}" placeholder="${es() ? 'Tu nombre' : 'Your name'}">
+        <span class="lbl">${es() ? '¿Dónde vives?' : 'Where do you live?'}</span>
+        <div class="regions">${REGIONS.map((r) => `<button class="reg ${s.region === r.id ? 'on' : ''}" data-act="region" data-arg="${r.id}">
+          <span class="rtop"><span class="ricon">${r.icon}</span><b>${esc(r.name[L()])}</b><span class="stars">${'★'.repeat(r.stars)}${'☆'.repeat(3 - r.stars)}</span></span>
+          <span class="rpro">+ ${esc(r.pros[L()])}</span><span class="rcon">− ${esc(r.cons[L()])}</span></button>`).join('')}</div>
         <span class="lbl">${es() ? 'Cuerpo' : 'Body'}</span>
         <div class="btns seg">${(['m', 'f'] as const).map((b) => `<button class="btn sm ${a.body === b ? '' : 'ghost'}" data-act="av" data-arg="body:${b}">${b === 'm' ? (es() ? '👨 Hombre' : '👨 Male') : (es() ? '👩 Mujer' : '👩 Female')}</button>`).join('')}</div>
         <span class="lbl">${es() ? 'Piel' : 'Skin'}</span>${sw('skin', SKINS, a.skin)}
@@ -704,6 +710,12 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return tx('stepInvest');
   }
 
+  function regionLine() {
+    const r = regionOf(s.region);
+    const infl = (s.priceIndex || 1) > 1.0001 ? ` · ${es() ? 'precios' : 'prices'} +${(((s.priceIndex || 1) - 1) * 100).toFixed(1)}%` : '';
+    return `<p class="small regline">${r.icon} <b>${esc(r.name[L()])}</b> <span class="stars">${'★'.repeat(r.stars)}${'☆'.repeat(3 - r.stars)}</span><span class="muted">${infl}</span></p>`;
+  }
+
   function homeView() {
     const nw = netWorth(s);
     const si = stageIndex(nw);
@@ -725,6 +737,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       <div class="card">
         <h2>${tx('stage')}: ${esc(stage.name[L()])}</h2>
         <p class="muted">${esc(stage.life[L()])}</p>
+        ${regionLine()}
         ${next ? `<div class="bar"><i style="width:${(prog * 100).toFixed(1)}%"></i></div>
         <div class="row between small"><span>${tx('nextStage')}: ${esc(next.name[L()])}</span><b>${m(next.min, 0)}</b></div>` : `<p>${tx('maxStage')}</p>`}
       </div>
@@ -922,7 +935,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
           if (j.needItem) needs.push(tx('needBike'));
           if (j.needTransport) needs.push(tx('needTransport'));
           return `<li class="${cur ? 'cur' : ''} ${av ? '' : 'locked'}">
-            <div><b>${esc(j.name[L()])}</b><span class="muted small">${m(j.pay, 0)} ${tx('perWeek')}${!av && needs.length ? ` · ${tx('needs')}: ${esc(needs.join(', '))}` : ''}</span></div>
+            <div><b>${esc(j.name[L()])}</b><span class="muted small">${m(jobPay(s, j.id), 0)} ${tx('perWeek')}${!av && needs.length ? ` · ${tx('needs')}: ${esc(needs.join(', '))}` : ''}</span></div>
             ${j.soon ? `<span class="muted small">${tx('soon')}</span>` : cur ? `<span class="pill">${tx('current')}</span>` : `<button class="btn sm" data-act="job" data-arg="${j.id}" ${av ? '' : 'disabled'}>${tx('choose')}</button>`}
           </li>`;
         }).join('')}</ul>
@@ -953,7 +966,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (j.needItem && !s.owned.includes(j.needItem)) needs.push(tx('needBike'));
     if (j.needTransport && s.expenses.transport === 'foot') needs.push(tx('needTransport'));
     return `<div class="next"><span class="eyebrow">${es() ? 'Próximo trabajo' : 'Next job'}</span>
-      <p><b>${esc(j.name[L()])}</b> · ${m(j.pay, 0)} ${tx('perWeek')}</p><p class="muted small">${tx('needs')}: ${esc(needs.join(', '))}</p></div>`;
+      <p><b>${esc(j.name[L()])}</b> · ${m(jobPay(s, j.id), 0)} ${tx('perWeek')}</p><p class="muted small">${tx('needs')}: ${esc(needs.join(', '))}</p></div>`;
   }
 
   function courseVisible(c: (typeof COURSES)[number]): boolean {
@@ -982,7 +995,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         return `<div class="card"><h2>${esc(EXPENSES[cat].name[L()])}</h2><ul class="opts">${EXPENSES[cat].options.map((o) => {
           const need = o.item && !s.owned.includes(o.item.id);
           return `<li class="${o.id === cur ? 'cur' : ''}">
-            <div><b>${esc(o.name[L()])}</b><span class="muted small">${cat === 'food' ? '' : `${m(o.cost, 0)}/${tx('week').toLowerCase()} · `}${esc(o.note[L()])}</span></div>
+            <div><b>${esc(o.name[L()])}</b><span class="muted small">${cat === 'food' ? '' : `${m(optCost(s, o.cost), 0)}/${tx('week').toLowerCase()} · `}${esc(o.note[L()])}</span></div>
             ${o.id === cur ? `<span class="pill">${tx('current')}</span>` : `<button class="btn sm" data-act="expense" data-arg="${cat}:${o.id}">${need ? `${tx('buyFor')} ${m(o.item!.price, 0)}` : tx('choose')}</button>`}
           </li>`;
         }).join('')}</ul></div>`;
@@ -1171,7 +1184,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return `<div class="title">
       ${logo()}
       <nav class="tmenu">
-        ${has ? `<div class="savecard"><b>${esc(s.avatar.name)}</b><span>${es() ? 'Día' : 'Day'} ${Math.floor(s.day) + 1} · ${es() ? 'Cap.' : 'Ch.'} ${Math.min(s.chapter + 1, CHAPTERS.length)}/${CHAPTERS.length} · ${m(netWorth(s), 0)}</span></div>${b('continue', es() ? '▶ Continuar' : '▶ Continue', '')}` : ''}
+        ${has ? `<div class="savecard"><b>${esc(s.avatar.name)}</b><span>${regionOf(s.region).icon} ${es() ? 'Día' : 'Day'} ${Math.floor(s.day) + 1} · ${es() ? 'Cap.' : 'Ch.'} ${Math.min(s.chapter + 1, CHAPTERS.length)}/${CHAPTERS.length} · ${m(netWorth(s), 0)}</span></div>${b('continue', es() ? '▶ Continuar' : '▶ Continue', '')}` : ''}
         ${b('titleNew', es() ? '✨ Nueva partida' : '✨ New game', has ? 'ghost' : '')}
         <div class="trow">
           ${b('settings', es() ? '⚙ Opciones' : '⚙ Options')}

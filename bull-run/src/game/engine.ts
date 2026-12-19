@@ -7,6 +7,7 @@ import {
 } from './data';
 import { EVENTS as LIFE_EVENTS, EVENT_BY_ID } from './events';
 import { CHAPTERS, goalDone } from './chapters';
+import { regionOf } from './regions';
 import { CLOTH_BY_ID, STARTER_OUTFIT, STARTER_WARDROBE, outfitEffect } from './clothes';
 import { MISSIONS, MISSION_BY_ID, OUTINGS_PER_DAY, OUTING_BY_ID, freshToday, isWeekend } from './weekend';
 import type { PhoneFrom, PhoneOffer, ActivityKind, AssetGroup, ExpenseCat, StockDef, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
@@ -75,6 +76,9 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     tutorial: 0,
     stats: { meals: 0, sleeps: 0, pcUses: 0, moved: false, missions: 0, outings: 0, gigs: 0, paydays: 0, bestMult: 0, hospital: 0, maxWorth: 0, profit: 0, dividends: 0 },
     chapter: 0,
+    region: 'na',
+    priceIndex: 1,
+    payIndex: 1,
     won: false,
     wonSeen: false,
     unlocked: [],
@@ -155,7 +159,17 @@ export function stageIndex(worth: number): number {
 }
 
 export function weeklyCosts(s: GameState): number {
-  return EXPENSE_CATS.reduce((sum, c) => sum + expenseOpt(s, c).cost, 0);
+  return EXPENSE_CATS.reduce((sum, c) => sum + optCost(s, expenseOpt(s, c).cost), 0);
+}
+
+/** Cuánto cuestan las cosas donde vives (continente e inflación). */
+export function priceMult(s: GameState): number {
+  return regionOf(s.region).price * (s.priceIndex || 1);
+}
+
+/** Precio de un gasto semanal o alquiler, ajustado a donde vives. */
+export function optCost(s: GameState, base: number): number {
+  return Math.round(base * priceMult(s));
 }
 
 export function expenseOpt(s: GameState, cat: ExpenseCat) {
@@ -174,7 +188,7 @@ export function power(s: GameState, slot: FurnitureSlot): number {
 
 /** Horas de curso que avanzas por hora de estudio. */
 export function studySpeed(s: GameState): number {
-  return (0.6 + s.wellbeing / 125) * power(s, 'desk') * (1 + outfitEffect(s.avatar.outfit).study);
+  return (0.6 + s.wellbeing / 125) * power(s, 'desk') * (1 + outfitEffect(s.avatar.outfit).study) * regionOf(s.region).study;
 }
 
 export function courseHours(id: string): number {
@@ -183,7 +197,12 @@ export function courseHours(id: string): number {
 
 /** Sueldo semanal (5 turnos). */
 export function currentPay(s: GameState): number {
-  return JOB_BY_ID[s.jobId].pay;
+  return jobPay(s, s.jobId);
+}
+
+/** Sueldo semanal de un trabajo donde vives (continente e inflación). */
+export function jobPay(s: GameState, id: string): number {
+  return Math.round((JOB_BY_ID[id]?.pay ?? 0) * regionOf(s.region).pay * (s.payIndex || 1));
 }
 
 export function shiftPay(s: GameState): number {
@@ -329,11 +348,12 @@ function movePrices(s: GameState) {
   const r = s.regime.kind;
   const muExtra = r === 'boom' ? 0.9 : r === 'panic' ? -2.2 : 0;
   const sigMul = r === 'panic' ? 1.8 : r === 'boom' ? 1.2 : 1;
+  const reg = regionOf(s.region);
   const market = gauss(s) * 0.2 * Math.sqrt(DT_YEAR); // movimiento común a todas
   for (const d of STOCKS) {
     const st = s.stocks[d.id];
-    const sigma = d.sigma * sigMul;
-    const extra = d.haven ? (r === 'panic' ? 1.2 : r === 'boom' ? -0.2 : 0) : muExtra * (0.5 + Math.min(d.sigma, 1));
+    const sigma = d.sigma * sigMul * reg.sigma;
+    const extra = reg.mu + (d.haven ? (r === 'panic' ? 1.2 : r === 'boom' ? -0.2 : 0) : muExtra * (0.5 + Math.min(d.sigma, 1)));
     let lr = (d.mu + extra - 0.5 * sigma * sigma) * DT_YEAR + sigma * Math.sqrt(DT_YEAR) * gauss(s) + market;
     if (st.pendingTicks > 0) {
       const part = st.pending / st.pendingTicks;
@@ -361,7 +381,7 @@ function endOfDay(s: GameState) {
 
   // Intereses del ahorro (diarios) y dividendos.
   if (s.savings > 0) {
-    const i = s.savings * (SAVINGS_RATE / DAYS_PER_YEAR);
+    const i = s.savings * ((SAVINGS_RATE * regionOf(s.region).bank) / DAYS_PER_YEAR);
     s.savings += i;
     s.week.interest += i;
   }
@@ -420,7 +440,7 @@ function endOfDay(s: GameState) {
   }
   // Noticia grande del mercado sobre algo que tienes: ¿vendes o aguantas?
   const held = Object.keys(s.holdings);
-  if (!s.event && !s.crisis && held.length && rand(s) < 0.12) startCrisis(s, pick(s, held));
+  if (!s.event && !s.crisis && held.length && rand(s) < 0.12 * regionOf(s.region).crisis) startCrisis(s, pick(s, held));
   if (s.event || s.crisis || day >= s.autoUntil) s.autopilot = false;
   // Mensajes y ofertas al celular.
   dailyPhone(s, day);
@@ -467,6 +487,14 @@ function endOfWeek(s: GameState) {
     addNews(s, 'life', 'good', { es: `Cobraste sueldo pendiente: +$${salary}`, en: `You got pending pay: +$${salary}` });
   }
   const costs = weeklyCosts(s);
+  // Inflación: después de pagar, los precios (y un poco los sueldos) suben.
+  const reg = regionOf(s.region);
+  if (reg.inflation > 0) {
+    s.priceIndex = (s.priceIndex || 1) * (1 + reg.inflation);
+    s.payIndex = (s.payIndex || 1) * (1 + reg.payRaise);
+    addNews(s, 'life', 'bad', { es: `Inflación: los precios subieron ${(reg.inflation * 100).toFixed(1)}% esta semana`, en: `Inflation: prices rose ${(reg.inflation * 100).toFixed(1)}% this week` });
+    learn(s, 'inflation');
+  }
   s.week.expenses += costs;
   s.cash -= costs;
   if (costs > 0) learn(s, 'expenses');
@@ -841,15 +869,16 @@ export function moveHome(s: GameState, id: string): Result {
   if (!opt || !HOME_BY_ID[id]) return { ok: false, reason: { es: 'Opción inválida.', en: 'Invalid option.' } };
   if (s.expenses.housing === id) return ok;
   if (s.activity && s.activity.kind !== 'pc') return { ok: false, reason: { es: 'Ya estás haciendo algo.', en: 'You are busy.' } };
-  if (s.cash < opt.cost) return { ok: false, reason: { es: `Para mudarte necesitas $${opt.cost} (la primera semana de alquiler).`, en: `To move you need $${opt.cost} (first week of rent).` } };
-  s.cash -= opt.cost;
-  s.week.expenses += opt.cost;
+  const rent = optCost(s, opt.cost);
+  if (s.cash < rent) return { ok: false, reason: { es: `Para mudarte necesitas $${rent} (la primera semana de alquiler).`, en: `To move you need $${rent} (first week of rent).` } };
+  s.cash -= rent;
+  s.week.expenses += rent;
   s.expenses.housing = id;
   s.activity = null;
   addNews(s, 'life', 'good', { es: `¡Te mudaste! Nuevo hogar: ${opt.name.es}`, en: `You moved! New home: ${opt.name.en}` });
   notify(s, { kind: 'good', title: { es: '¡Casa nueva!', en: 'New home!' }, text: {
-    es: `Ahora vives en: ${opt.name.es}. Te trajiste tus muebles. El alquiler ($${opt.cost} por semana) se paga cada viernes con los gastos.`,
-    en: `You now live in: ${opt.name.en}. You brought your furniture. Rent ($${opt.cost} a week) is paid every Friday with your costs.`,
+    es: `Ahora vives en: ${opt.name.es}. Te trajiste tus muebles. El alquiler ($${rent} por semana) se paga cada viernes con los gastos.`,
+    en: `You now live in: ${opt.name.en}. You brought your furniture. Rent ($${rent} a week) is paid every Friday with your costs.`,
   } });
   return ok;
 }
@@ -860,7 +889,7 @@ export function isNight(s: GameState): boolean {
 }
 
 export function mealPrice(s: GameState): number {
-  return MEAL_PRICE[s.expenses.food] ?? 4;
+  return Math.max(1, Math.round((MEAL_PRICE[s.expenses.food] ?? 4) * priceMult(s)));
 }
 
 export function stopActivity(s: GameState) {
@@ -1078,7 +1107,8 @@ export function acceptOffer(s: GameState, msgId: number): Result {
 // ---------- Salud, hospital y bancarrota ----------
 
 function goHospital(s: GameState) {
-  const bill = s.expenses.insurance === 'basic' ? Math.round(HOSPITAL_BILL * 0.2) : HOSPITAL_BILL;
+  const base = Math.round(HOSPITAL_BILL * regionOf(s.region).health);
+  const bill = s.expenses.insurance === 'basic' ? Math.round(base * 0.2) : base;
   s.cash -= bill;
   s.week.surprise += bill;
   settleCash(s);
@@ -1318,6 +1348,8 @@ export function migrate(saved: GameState): GameState {
   s.furniture = { ...fresh.furniture, ...(saved.furniture ?? {}) };
   s.avatar = { ...fresh.avatar, ...(saved.avatar ?? {}) };
   s.avatar.outfit = { ...fresh.avatar.outfit, ...(saved.avatar?.outfit ?? {}) };
+  if (!s.priceIndex) s.priceIndex = 1;
+  if (!s.payIndex) s.payIndex = 1;
   if (!Array.isArray(s.wardrobe)) s.wardrobe = [...STARTER_WARDROBE];
   s.stats = { ...fresh.stats, ...(saved.stats ?? {}) };
   s.expenses = { ...fresh.expenses, ...(saved.expenses ?? {}) };
