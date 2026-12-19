@@ -39,7 +39,7 @@ const DECO_TILES: Record<string, [number, number] | null> = {
 
 /** Qué mueble se usa para cada actividad. */
 export const ACTIVITY_OBJ: Record<ActivityKind, ObjId> = {
-  sleep: 'bed', nap: 'bed', eat: 'kitchen', tv: 'sofa', work: 'door', study: 'desk', pc: 'desk', coffee: 'kitchen',
+  sleep: 'bed', nap: 'bed', eat: 'kitchen', tv: 'sofa', work: 'door', study: 'desk', pc: 'desk', coffee: 'kitchen', out: 'door',
 };
 
 export interface SceneApi {
@@ -540,7 +540,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   }
 
   function playerDrawable(s: GameState, act: ActivityKind | undefined): Drawable | null {
-    if (act === 'work' || act === 'sleep' || act === 'nap') return null;
+    if (act === 'work' || act === 'sleep' || act === 'nap' || act === 'out') return null;
     let px = player.x, py = player.y, sitting = false, left = player.left, facing = player.facing;
     if (act === 'tv') { px = 3.55; py = 3; sitting = true; left = true; facing = 'front'; }
     if (act === 'pc' || act === 'study') { px = 3.6; py = 1.4; sitting = true; left = false; facing = 'back'; }
@@ -567,9 +567,22 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     return 0;
   }
 
+  let lastAct: ActivityKind | undefined;
   function render(dt: number) {
     time += dt;
     const s = getState();
+    // Con piloto automático el personaje aparece junto al mueble que usa.
+    const nowAct = s.activity?.kind;
+    if (nowAct !== lastAct) {
+      if (nowAct && s.autopilot && nowAct !== 'pc') {
+        const o = OBJS.find((x) => x.id === ACTIVITY_OBJ[nowAct])!;
+        player.x = o.use[0] + 0.5;
+        player.y = o.use[1] + 0.5;
+        path = [];
+        target = null;
+      }
+      lastAct = nowAct;
+    }
     update(dt);
     resize();
     const w = canvas.clientWidth, h = canvas.clientHeight;

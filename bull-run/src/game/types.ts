@@ -75,7 +75,7 @@ export interface Scheduled {
 }
 
 export type FurnitureSlot = 'bed' | 'kitchen' | 'sofa' | 'desk';
-export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee';
+export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out';
 
 export interface Needs {
   hunger: number;
@@ -154,6 +154,16 @@ export interface GameState {
   loans: { day: number; amount: number; repay: boolean }[];
   /** Eventos ya vistos (algunos ocurren una sola vez). */
   seenEvents: string[];
+  /** Piloto automático: come, duerme y trabaja solo hasta el día de pago. */
+  autopilot: boolean;
+  /** Misión del día. */
+  mission: { id: string; done: boolean } | null;
+  /** Contadores de hoy (para las misiones). */
+  today: { meals: number; deposit: number; study: number; buys: number; bestMult: number; outings: number; gigs: number; park: number };
+  /** Salida o cachuelo en curso. */
+  outing: string | null;
+  /** Noticia grande del mercado esperando decisión. */
+  crisis: { id: string; up: boolean; pct: number; good: boolean } | null;
   expenses: Record<ExpenseCat, string>;
   owned: string[];
   wellbeing: number;

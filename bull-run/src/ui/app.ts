@@ -7,13 +7,14 @@ import {
   PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
 } from '../game/data';
 import {
-  activityDef, buy, canStartWork, resolveEvent, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
+  activityDef, buy, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { EVENT_BY_ID } from '../game/events';
 import { deleteSave, loadGame, saveGame } from '../game/save';
-import { gameView, newMiniGame, miniClick, miniTick, type MiniGame } from './minigames';
+import { gameView, miniForDay, newMiniGame, miniClick, miniTick, type MiniGame } from './minigames';
+import { MISSION_BY_ID, OUTINGS, isWeekend } from '../game/weekend';
 import type { ActivityKind, ExpenseCat, FurnitureSlot, GameState, Notice, Speed } from '../game/types';
 import { drawAvatar } from './avatar';
 import { esc, money, pct, sparkline } from './format';
@@ -140,11 +141,11 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const paused = !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event;
+    const paused = !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis;
     const sp = s.settings.speed;
     if (!paused && sp > 0) {
       const a = s.activity;
-      const fast = a && activityDef(s, a.kind).fast;
+      const fast = s.autopilot || (a && activityDef(s, a.kind).fast);
       acc += dt * (fast ? FAST_TICKS_PER_SEC : sp / REAL_SEC_PER_TICK);
       let n = 0;
       while (acc >= 1 && n++ < 200) {
@@ -208,7 +209,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         ui.menu = null;
         const r = canStartWork(s);
         if (!r.ok) return run(r);
-        ui.game = newMiniGame(JOB_BY_ID[s.jobId].game ?? 'cashier');
+        ui.game = newMiniGame(miniForDay(JOB_BY_ID[s.jobId].game ?? 'cashier', s.day));
         break;
       }
       case 'workNormal': ui.menu = null; return run(startWork(s, 1));
@@ -220,6 +221,9 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         break;
       }
       case 'event': return run(resolveEvent(s, n));
+      case 'crisis': return run(resolveCrisis(s, n));
+      case 'out': ui.menu = null; return run(goOut(s, arg));
+      case 'auto': ui.menu = null; return run(setAutopilot(s, arg === 'on'));
       case 'do': {
         ui.menu = null;
         if (arg === 'pc') ui.tab = 'home';
@@ -272,7 +276,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function render() {
     const html = `<div class="hudlayer">${creating() ? creator() : hud() + tutorialCard() + actionArea() + (pcOpen() ? pc() : '')}${ticker()}${overlays()}</div>`;
     morphdom(layer, html);
-    joyEl.style.visibility = creating() || pcOpen() || ui.menu || ui.game || s.event || (s.activity && s.activity.kind !== 'pc') ? 'hidden' : '';
+    joyEl.style.visibility = creating() || pcOpen() || ui.menu || ui.game || s.event || s.crisis || s.autopilot || (s.activity && s.activity.kind !== 'pc') ? 'hidden' : '';
   }
 
   const TUTORIAL_DONE: ((s: GameState) => boolean)[] = [
@@ -335,7 +339,16 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         ${needBar(es() ? 'Energía' : 'Energy', s.needs.energy, 'e')}
         ${needBar(es() ? 'Ánimo' : 'Mood', s.needs.fun, 'f')}
       </div>
+      ${missionChip()}
     </header>`;
+  }
+
+  function missionChip() {
+    const ms = s.mission;
+    const def = ms ? MISSION_BY_ID[ms.id] : null;
+    if (!ms || !def || s.tutorial >= 0) return '';
+    const reward = `+$${def.reward}${def.contacts ? (es() ? ` y +${def.contacts} contacto` : ` and +${def.contacts} contact`) : ''}`;
+    return `<div class="mission ${ms.done ? 'done' : ''}"><span>${ms.done ? '✓' : '🎯'}</span><span>${esc(def.text[L()])}</span><b>${ms.done ? (es() ? 'Lista' : 'Done') : reward}</b></div>`;
   }
 
   const ACT_LABEL: Record<ActivityKind, { es: string; en: string }> = {
@@ -347,6 +360,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     work: { es: 'Trabajar con minijuego', en: 'Work with minigame' },
     study: { es: 'Estudiar (2 horas)', en: 'Study (2 hours)' },
     pc: { es: 'Usar la PC', en: 'Use the PC' },
+    out: { es: 'Salir', en: 'Go out' },
   };
   const OBJ_NAME: Record<ObjId, { es: string; en: string }> = {
     bed: { es: 'Cama', en: 'Bed' }, kitchen: { es: 'Cocina', en: 'Kitchen' }, sofa: { es: 'Sala', en: 'Living room' },
@@ -361,10 +375,11 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       const extra = a.kind === 'work' ? ` · ${esc(JOB_BY_ID[s.jobId].name[L()])}` : a.kind === 'study' && s.studying ? ` · ${esc(COURSE_BY_ID[s.studying.id].name[L()])}` : '';
       return `<div class="actbar"><div><b>${label}…</b><span class="muted small">${extra}</span></div>
         <div class="bar"><i style="width:${(prog * 100).toFixed(0)}%"></i></div>
-        ${a.kind === 'work' ? '' : `<button class="btn sm ghost" data-act="stopAct">${es() ? 'Parar' : 'Stop'}</button>`}</div>`;
+        ${s.autopilot ? `<button class="btn sm ghost" data-act="auto" data-arg="off">${es() ? 'Detener piloto' : 'Stop autopilot'}</button>` : a.kind === 'work' || a.kind === 'out' ? '' : `<button class="btn sm ghost" data-act="stopAct">${es() ? 'Parar' : 'Stop'}</button>`}</div>`;
     }
     if (ui.menu && !pcOpen()) {
       const id = ui.menu;
+      if (id === 'door' && isWeekend(Math.floor(s.day))) return outingsMenu();
       return `<div class="menu"><div class="row between"><b>${OBJ_NAME[id][L()]}</b><button class="x" data-act="closeMenu" aria-label="${tx('close')}">×</button></div>
         ${OBJ_ACTIONS[id].map((k) => {
           let sub = '';
@@ -384,7 +399,29 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         ${id === 'door' ? `<p class="muted small">${es() ? `Por cobrar el viernes: ${m(s.pendingPay, 0)}` : `To be paid on Friday: ${m(s.pendingPay, 0)}`}</p>` : ''}</div>`;
     }
     const near = scene.nearby();
-    return `<div class="hintbar">${near ? `<button class="btn use" data-act="interact">${es() ? 'Usar' : 'Use'}: ${OBJ_NAME[near][L()]} <kbd>E</kbd></button>` : `<span class="muted small">${es() ? 'Toca un mueble o camina con WASD / joystick' : 'Tap furniture or walk with WASD / joystick'}</span>`}</div>`;
+    if (s.autopilot) return `<div class="hintbar"><span class="pill">${es() ? 'Piloto automático hasta el día de pago' : 'Autopilot until payday'}</span><button class="btn sm ghost" data-act="auto" data-arg="off">${es() ? 'Detener' : 'Stop'}</button></div>`;
+    return `<div class="hintbar">${s.tutorial < 0 ? `<button class="btn sm ghost auto" data-act="auto" data-arg="on" title="${es() ? 'Come, duerme y trabaja solo (cobra 80% del turno). Se detiene si pasa algo importante.' : 'Eats, sleeps and works by itself (80% shift pay). Stops if something important happens.'}">⏩ ${es() ? 'Piloto hasta el viernes' : 'Autopilot to Friday'}</button>` : ''}${near ? `<button class="btn use" data-act="interact">${es() ? 'Usar' : 'Use'}: ${OBJ_NAME[near][L()]} <kbd>E</kbd></button>` : `<span class="muted small">${es() ? 'Toca un mueble o camina con WASD / joystick' : 'Tap furniture or walk with WASD / joystick'}</span>`}</div>`;
+  }
+
+  function outingsMenu() {
+    const sub = (o: (typeof OUTINGS)[number]) => {
+      const bits: string[] = [];
+      if (o.cost) bits.push(`-${m(o.cost, 0)}`);
+      if (o.pay) bits.push(`+${m(o.pay, 0)}`);
+      if (o.fun && o.fun > 0) bits.push(es() ? '+ánimo' : '+mood');
+      if (o.contacts) bits.push(`+${o.contacts} ${es() ? (o.contacts === 1 ? 'contacto' : 'contactos') : (o.contacts === 1 ? 'contact' : 'contacts')}`);
+      if (o.wellbeing && o.wellbeing > 0) bits.push(es() ? '+bienestar' : '+wellbeing');
+      if (o.energy) bits.push(`${es() ? 'energía' : 'energy'} ${o.energy}`);
+      bits.push(`${o.hours} h`);
+      return bits.join(' · ');
+    };
+    const row = (o: (typeof OUTINGS)[number]) => {
+      const r = canGoOut(s, o.id);
+      return `<button class="mbtn ${r.ok ? '' : 'off'}" data-act="out" data-arg="${o.id}"><b>${esc(o.name[L()])}</b><span>${r.ok ? sub(o) : esc(r.reason[L()])}</span></button>`;
+    };
+    return `<div class="menu scroll"><div class="row between"><b>${es() ? 'Fin de semana' : 'Weekend'}</b><button class="x" data-act="closeMenu" aria-label="${tx('close')}">×</button></div>
+      <span class="eyebrow">${es() ? 'Salidas' : 'Outings'}</span>${OUTINGS.filter((o) => !o.gig).map(row).join('')}
+      <span class="eyebrow">${es() ? 'Cachuelos (pagan al toque)' : 'Side gigs (pay right away)'}</span>${OUTINGS.filter((o) => o.gig).map(row).join('')}</div>`;
   }
 
   function pc() {
@@ -756,6 +793,20 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function overlays() {
     let out = '';
     if (ui.game) return out + gameView(ui.game, L(), shiftPay(s));
+    const cr = crisisText(s);
+    if (cr && !ui.modal && !creating()) {
+      const st = s.stocks[s.crisis!.id];
+      const h = s.holdings[s.crisis!.id];
+      return out + `<div class="overlay"><div class="modal event" role="dialog" aria-modal="true">
+        <div class="eyebrow">${es() ? 'Noticia de último minuto' : 'Breaking news'}</div>
+        <h2>${esc(cr.title[L()])}</h2><p>${esc(cr.text[L()])}</p>
+        <p class="muted small">${es() ? 'Tienes' : 'You own'} ${h?.shares ?? 0} ${tx('shares')} · ${es() ? 'precio' : 'price'} ${m(st.price)} · ${tx('gain')} <b class="${h && h.shares * st.price - h.cost >= 0 ? 'pos' : 'neg'}">${h ? m(h.shares * st.price - h.cost) : '-'}</b></p>
+        <div class="evopts">
+          <button class="btn" data-act="crisis" data-n="0">${es() ? 'Vender todo' : 'Sell everything'}</button>
+          <button class="btn ghost" data-act="crisis" data-n="1">${es() ? 'Aguantar' : 'Hold'}</button>
+          <button class="btn ghost" data-act="crisis" data-n="2" ${s.cash < st.price + 1 ? 'disabled' : ''}>${es() ? 'Comprar más' : 'Buy more'}</button>
+        </div></div></div>`;
+    }
     const ev = s.event ? EVENT_BY_ID[s.event] : null;
     if (ev && !ui.modal && !creating()) {
       out += `<div class="overlay"><div class="modal event" role="dialog" aria-modal="true">
@@ -787,7 +838,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar.' : 'Controls: click or tap to walk, WASD or arrows, E to use.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v0.4 · LM3Games</p>
+        <p class="muted small">${tx('disclaimer')} · v0.5 · LM3Games</p>
         <button class="btn" data-act="closeSettings">${tx('close')}</button>
       </div></div>`;
     }

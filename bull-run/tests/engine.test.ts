@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STOCK_BY_ID } from '../src/game/data';
 import {
   TICKS_PER_DAY, buy, buyFurniture, clockMinutes, deposit, migrate, netWorth, newGame, sell, setExpense, setJob,
-  startActivity, startCourse, tick, startWork, canStartWork, weekday, resolveEvent, jobAvailable,
+  startActivity, startCourse, tick, startWork, canStartWork, weekday, resolveEvent, jobAvailable, setAutopilot, goOut, resolveCrisis,
 } from '../src/game/engine';
 
 const days = (s: ReturnType<typeof newGame>, n: number) => {
@@ -65,6 +65,62 @@ describe('motor de Bull Run', () => {
     startActivity(s, 'coffee');
     startActivity(s, 'coffee');
     expect(startActivity(s, 'coffee').ok).toBe(false);
+  });
+
+  it('el piloto automático vive la semana solo y se detiene el día de pago', () => {
+    const s = newGame(21);
+    s.cash = 30;
+    s.event = null;
+    expect(setAutopilot(s, true).ok).toBe(true);
+    let guard = 0;
+    while (s.autopilot && guard++ < 144 * 8) {
+      if (s.event) s.event = null, s.autopilot = true;
+      if (s.crisis) s.crisis = null, s.autopilot = true;
+      tick(s);
+    }
+    expect(s.autopilot).toBe(false);
+    expect(weekday(s)).toBe(5); // sábado
+    expect(s.shifts).toBe(3); // miércoles, jueves y viernes
+    expect(s.lastWeek!.salary).toBe(Math.round(24 * 0.8) * 3);
+    expect(s.stats.meals).toBeGreaterThanOrEqual(3);
+  });
+
+  it('misión del día da premio', () => {
+    const s = newGame(22);
+    expect(s.mission!.id).toBe('mini120');
+    expect(startWork(s, 1.3).ok).toBe(true);
+    while (s.activity) tick(s);
+    expect(s.mission!.done).toBe(true);
+    expect(s.cash).toBe(15);
+  });
+
+  it('el fin de semana se puede salir y hacer cachuelos', () => {
+    const s = newGame(23);
+    expect(goOut(s, 'gig_flyers').ok).toBe(false); // miércoles
+    while (weekday(s) !== 5 || clockMinutes(s) !== 9 * 60) tick(s);
+    s.event = null; s.crisis = null;
+    s.needs.energy = 100;
+    const c0 = s.cash;
+    expect(goOut(s, 'gig_flyers').ok).toBe(true);
+    while (s.activity) tick(s);
+    expect(s.cash).toBe(c0 + 20);
+    s.cash += 12;
+    const k0 = s.contacts;
+    expect(goOut(s, 'cinema').ok).toBe(true);
+    while (s.activity) tick(s);
+    expect(s.contacts).toBe(k0 + 1);
+    expect(goOut(s, 'park').ok).toBe(false); // máximo 2 por día
+  });
+
+  it('una noticia grande se resuelve vendiendo', () => {
+    const s = newGame(24);
+    s.cash = 500;
+    s.courses.push('finance');
+    buy(s, 'cfv', 5);
+    s.crisis = { id: 'cfv', up: false, pct: 0.18, good: true };
+    expect(resolveCrisis(s, 0).ok).toBe(true);
+    expect(s.holdings.cfv).toBeUndefined();
+    expect(s.crisis).toBeNull();
   });
 
   it('las decisiones se resuelven y los contactos abren trabajos', () => {

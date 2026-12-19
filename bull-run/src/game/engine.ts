@@ -6,6 +6,7 @@ import {
   RUMORS_DOWN, RUMORS_UP, SECTORS, SECTOR_NEWS, STAGES, STOCKS, STOCK_BY_ID,
 } from './data';
 import { EVENTS as LIFE_EVENTS, EVENT_BY_ID } from './events';
+import { MISSIONS, MISSION_BY_ID, OUTINGS_PER_DAY, OUTING_BY_ID, freshToday, isWeekend } from './weekend';
 import type { ActivityKind, AssetGroup, ExpenseCat, StockDef, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
 
 /** 1 tick = 10 minutos del juego. */
@@ -74,6 +75,11 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     event: null,
     loans: [],
     seenEvents: [],
+    autopilot: false,
+    mission: { id: 'mini120', done: false },
+    today: freshToday(),
+    outing: null,
+    crisis: null,
     expenses: { housing: 'parents', transport: 'foot', food: 'basic', leisure: 'none', insurance: 'none' },
     owned: [],
     wellbeing: 50,
@@ -258,6 +264,8 @@ export function tick(s: GameState) {
   s.tick++;
   movePrices(s);
   lifeTick(s);
+  if (s.autopilot && (!s.activity || s.activity.kind === 'pc')) autoStep(s);
+  checkMission(s, false);
   if (s.tick % 6 === 0) checkUnlocks(s);
   const before = Math.floor(s.day);
   s.day = s.tick / TICKS_PER_DAY;
@@ -333,7 +341,10 @@ function endOfDay(s: GameState) {
   }
   runScheduled(s, day);
 
+  // Misiones que se revisan al cerrar el día; luego se reinician los contadores.
+  checkMission(s, true);
   s.coffeeToday = 0;
+  s.today = freshToday();
   // Préstamos a amigos que vencen hoy.
   for (const l of s.loans.filter((x) => x.day <= day)) {
     if (l.repay) {
@@ -353,6 +364,13 @@ function endOfDay(s: GameState) {
       if (e.once) s.seenEvents.push(e.id);
     }
   }
+  // Noticia grande del mercado sobre algo que tienes: ¿vendes o aguantas?
+  const held = Object.keys(s.holdings);
+  if (!s.event && !s.crisis && held.length && rand(s) < 0.12) startCrisis(s, pick(s, held));
+  if (s.event || s.crisis) s.autopilot = false;
+  // Misión nueva para el día que empieza.
+  const pool = MISSIONS.filter((m) => !!m.weekend === isWeekend(day) && (!m.when || m.when(s)) && m.id !== s.mission?.id);
+  s.mission = pool.length ? { id: pick(s, pool).id, done: false } : null;
   // El sábado en la mañana se cobra el sueldo de la semana y se pagan los gastos.
   if (weekdayOf(day) === 5) endOfWeek(s);
 
@@ -378,6 +396,7 @@ export function weekday(s: GameState): number {
 }
 
 function endOfWeek(s: GameState) {
+  s.autopilot = false;
   const salary = Math.round(s.pendingPay);
   s.cash += salary;
   s.pendingPay = 0;
@@ -543,6 +562,7 @@ export function buy(s: GameState, id: string, qty: number): Result {
   const h = (s.holdings[id] ??= { shares: 0, cost: 0 });
   h.shares += qty;
   h.cost += total;
+  s.today.buys++;
   learn(s, 'commission');
   return ok;
 }
@@ -570,6 +590,7 @@ export function deposit(s: GameState, amount: number): Result {
   if (amount <= 0) return { ok: false, reason: NO_CASH };
   s.cash -= amount;
   s.savings += amount;
+  s.today.deposit += amount;
   learn(s, 'savings');
   return ok;
 }
@@ -654,6 +675,10 @@ export function activityDef(s: GameState, kind: ActivityKind): ActivityDef {
     case 'study': return { ticks: 12, fast: true, label: { es: 'Estudiando', en: 'Studying' } };
     case 'pc': return { ticks: 1_000_000, fast: false, label: { es: 'Usando la PC', en: 'Using the PC' } };
     case 'coffee': return { ticks: 1, fast: false, label: { es: 'Tomando café', en: 'Having coffee' } };
+    case 'out': {
+      const o = OUTING_BY_ID[s.outing ?? ''];
+      return { ticks: (o?.hours ?? 3) * 6, fast: true, label: o?.gig ? { es: 'En el cachuelo', en: 'At the side gig' } : { es: 'De salida', en: 'Out' } };
+    }
   }
 }
 
@@ -693,6 +718,7 @@ export function startActivity(s: GameState, kind: ActivityKind): Result {
       notify(s, { kind: 'info', text: { es: 'No te alcanza para comprar comida: comes sobras. Llenan menos.', en: "You can't afford food: you eat leftovers. They fill less." } });
     }
     s.stats.meals++;
+    s.today.meals++;
   }
   if (kind === 'sleep') s.stats.sleeps++;
   if (kind === 'pc') s.stats.pcUses++;
@@ -749,6 +775,7 @@ function lifeTick(s: GameState) {
       n.fun -= 0.15;
       if (s.studying) {
         s.studying.progress += (studySpeed(s) * MINUTES_PER_TICK) / 60;
+        s.today.study += MINUTES_PER_TICK / 60;
         if (s.studying.progress >= courseHours(s.studying.id)) finishCourse(s);
       }
       break;
@@ -765,6 +792,7 @@ function lifeTick(s: GameState) {
     const full = (a === 'eat' && n.hunger >= 100) || ((a === 'sleep' || a === 'nap') && n.energy >= 100 && clockMinutes(s) >= DAY_START_MIN && clockMinutes(s) < 12 * 60) || (a === 'tv' && n.fun >= 100);
     if (s.activity.ticksLeft <= 0 || full || (a === 'study' && !s.studying)) {
       if (a === 'work') finishShift(s);
+      if (a === 'out') finishOuting(s);
       s.activity = null;
     }
   }
@@ -783,6 +811,7 @@ function finishShift(s: GameState) {
   s.week.salary += pay;
   s.jobDays++;
   s.shifts++;
+  s.today.bestMult = Math.max(s.today.bestMult, s.workMult);
   s.workMult = 1;
   addNews(s, 'life', 'good', { es: `Terminaste tu turno: +$${pay} para el viernes`, en: `Shift done: +$${pay} on Friday` });
 }
@@ -803,6 +832,142 @@ export function canStartWork(s: GameState): Result {
   if (s.needs.energy < 20) return { ok: false, reason: { es: 'Estás muy cansado para trabajar. Duerme o toma un café.', en: 'Too tired to work. Sleep or have a coffee.' } };
   if (s.needs.hunger < 10) return { ok: false, reason: { es: 'Tienes demasiada hambre para trabajar.', en: 'Too hungry to work.' } };
   if (s.shiftDay === Math.floor(s.day)) return { ok: false, reason: { es: 'Ya trabajaste hoy. Vuelve mañana.', en: 'You already worked today. Come back tomorrow.' } };
+  return ok;
+}
+
+// ---------- Piloto automático ----------
+
+export function setAutopilot(s: GameState, on: boolean): Result {
+  if (on && (s.event || s.crisis)) return { ok: false, reason: { es: 'Primero decide qué hacer.', en: 'Decide what to do first.' } };
+  s.autopilot = on;
+  if (on && s.activity?.kind === 'pc') s.activity = null;
+  return ok;
+}
+
+/** Decide qué hacer cuando el piloto automático está prendido y no hay nada en curso. */
+export function autoStep(s: GameState): ActivityKind | null {
+  if (s.activity?.kind === 'pc') s.activity = null;
+  const n = s.needs;
+  const now = clockMinutes(s);
+  const tryDo = (k: ActivityKind) => (startActivity(s, k).ok ? k : null);
+  if (isNight(s)) return n.energy <= 90 ? tryDo('sleep') : null;
+  if (n.hunger < 60) { const r = tryDo('eat'); if (r) return r; }
+  if (n.energy < 25 && s.coffeeToday < COFFEE_PER_DAY && s.cash >= COFFEE_PRICE) { const r = tryDo('coffee'); if (r) return r; }
+  if (now >= DAY_START_MIN && canStartWork(s).ok) {
+    // Sin minijuego se cobra menos: 80% del turno.
+    if (startWork(s, 0.8).ok) return 'work';
+  }
+  if (s.studying && n.energy > 30) { const r = tryDo('study'); if (r) return r; }
+  if (n.fun < 50) { const r = tryDo('tv'); if (r) return r; }
+  return null;
+}
+
+// ---------- Misiones del día ----------
+
+function checkMission(s: GameState, night: boolean) {
+  const m = s.mission;
+  if (!m || m.done) return;
+  const def = MISSION_BY_ID[m.id];
+  if (!def || !!def.atNight !== night || !def.check(s)) return;
+  m.done = true;
+  s.cash += def.reward;
+  if (def.contacts) s.contacts += def.contacts;
+  addNews(s, 'life', 'good', {
+    es: `Misión cumplida: ${def.text.es} (+$${def.reward}${def.contacts ? `, +${def.contacts} contacto` : ''})`,
+    en: `Mission done: ${def.text.en} (+$${def.reward}${def.contacts ? `, +${def.contacts} contact` : ''})`,
+  });
+}
+
+// ---------- Fin de semana: salidas y cachuelos ----------
+
+export function canGoOut(s: GameState, id: string): Result {
+  const o = OUTING_BY_ID[id];
+  if (!o) return { ok: false, reason: { es: 'Opción inválida.', en: 'Invalid option.' } };
+  if (s.activity && s.activity.kind !== 'pc') return { ok: false, reason: { es: 'Ya estás haciendo algo.', en: 'You are busy.' } };
+  if (!isWeekend(Math.floor(s.day))) return { ok: false, reason: { es: 'Las salidas y cachuelos son el fin de semana.', en: 'Outings and side gigs are on weekends.' } };
+  const now = clockMinutes(s);
+  if (now < 8 * 60 || now > 20 * 60) return { ok: false, reason: { es: 'Solo puedes salir entre 8:00 y 20:00.', en: 'You can only go out between 8:00 and 20:00.' } };
+  if (s.today.outings + s.today.gigs >= OUTINGS_PER_DAY) return { ok: false, reason: { es: 'Ya saliste 2 veces hoy. Descansa.', en: 'You went out twice today. Rest.' } };
+  if (o.energy && s.needs.energy + o.energy < 5) return { ok: false, reason: { es: 'Estás muy cansado para eso.', en: 'Too tired for that.' } };
+  if (s.cash < o.cost) return { ok: false, reason: NO_CASH };
+  return ok;
+}
+
+export function goOut(s: GameState, id: string): Result {
+  const r = canGoOut(s, id);
+  if (!r.ok) return r;
+  const o = OUTING_BY_ID[id];
+  s.activity = null;
+  s.cash -= o.cost;
+  s.week.expenses += o.cost;
+  s.outing = id;
+  const d = activityDef(s, 'out');
+  s.activity = { kind: 'out', ticksLeft: d.ticks, total: d.ticks };
+  return ok;
+}
+
+function finishOuting(s: GameState) {
+  const o = OUTING_BY_ID[s.outing ?? ''];
+  s.outing = null;
+  if (!o) return;
+  const n = s.needs;
+  if (o.fun) n.fun = clampNeed(n.fun + o.fun);
+  if (o.energy) n.energy = clampNeed(n.energy + o.energy);
+  if (o.contacts) s.contacts += o.contacts;
+  if (o.wellbeing) s.wellbeing = clamp(s.wellbeing + o.wellbeing, 0, 100);
+  if (o.pay) { s.cash += o.pay; s.week.salary += o.pay; }
+  if (o.gig) s.today.gigs++;
+  else s.today.outings++;
+  if (o.id === 'park') s.today.park++;
+  const bits: string[] = [];
+  if (o.pay) bits.push(`+$${o.pay}`);
+  if (o.contacts) bits.push(`+${o.contacts} ${o.contacts === 1 ? 'contacto' : 'contactos'}`);
+  if (o.fun && o.fun > 0) bits.push('+ánimo');
+  if (o.wellbeing && o.wellbeing > 0) bits.push('+bienestar');
+  const bitsEn = bits.map((b) => b.replace('contactos', 'contacts').replace('contacto', 'contact').replace('ánimo', 'mood').replace('bienestar', 'wellbeing'));
+  addNews(s, 'life', 'good', { es: `${o.name.es}: ${bits.join(', ') || 'listo'}`, en: `${o.name.en}: ${bitsEn.join(', ') || 'done'}` });
+}
+
+// ---------- Noticias grandes del mercado ----------
+
+function startCrisis(s: GameState, id: string) {
+  const st = s.stocks[id];
+  const up = rand(s) < 0.4;
+  const pct = up ? 0.15 : 0.18;
+  st.price = Math.max(0.01, st.price * (up ? 1 + pct : 1 - pct));
+  st.intraday = [st.price];
+  // Lo que pasará después ya está decidido: el jugador no lo sabe.
+  const good = rand(s) < (up ? 0.5 : 0.55);
+  pushImpact(s, id, up ? (good ? 0.1 : -0.17) : (good ? 0.2 : -0.12), TICKS_PER_DAY * 3);
+  s.crisis = { id, up, pct, good };
+  s.autopilot = false;
+}
+
+export function crisisText(s: GameState): { title: T; text: T } | null {
+  const c = s.crisis;
+  if (!c) return null;
+  const d = STOCK_BY_ID[c.id];
+  const p = Math.round(c.pct * 100);
+  return c.up
+    ? { title: { es: `¡${d.name.es} se dispara!`, en: `${d.name.en} soars!` }, text: { es: `Hay rumores de que una empresa gigante quiere comprar ${d.name.es}. Su precio subió ${p}% hoy. Tienes acciones. ¿Qué haces?`, en: `Rumors say a giant company wants to buy ${d.name.en}. Its price rose ${p}% today. You own shares. What do you do?` } }
+    : { title: { es: `¡Escándalo en ${d.name.es}!`, en: `Scandal at ${d.name.en}!` }, text: { es: `Salió una noticia fea sobre ${d.name.es} y su precio cayó ${p}% hoy. Tienes acciones. ¿Qué haces?`, en: `Bad news came out about ${d.name.en} and its price fell ${p}% today. You own shares. What do you do?` } };
+}
+
+/** 0 = vender todo, 1 = aguantar, 2 = comprar más. */
+export function resolveCrisis(s: GameState, choice: number): Result {
+  const c = s.crisis;
+  if (!c) return ok;
+  const h = s.holdings[c.id];
+  if (choice === 0 && h) sell(s, c.id, h.shares);
+  if (choice === 2) {
+    const r = buy(s, c.id, Math.min(maxBuy(s, c.id), h?.shares ?? 1));
+    if (!r.ok) return r;
+  }
+  s.crisis = null;
+  notify(s, { kind: 'learn', title: { es: 'Decisión tomada', en: 'Decision made' }, text: {
+    es: `Mira el gráfico estos días para saber si acertaste. Pista: en la vida real nadie sabe qué pasará; por eso conviene no poner todo en una sola acción.`,
+    en: `Watch the chart over the next days to see if you were right. Tip: in real life nobody knows what will happen; that's why you shouldn't put everything in one stock.`,
+  } });
   return ok;
 }
 
