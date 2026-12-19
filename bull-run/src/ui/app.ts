@@ -26,8 +26,8 @@ import { esc, money, pct, sparkline } from './format';
 import { t, type Key } from './i18n';
 import { createScene, type ObjId } from './scene';
 
-type Tab = 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'expenses' | 'shop' | 'clothes';
-const TABS: Tab[] = ['home', 'market', 'portfolio', 'bank', 'work', 'expenses', 'shop', 'clothes'];
+type Tab = 'desk' | 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'expenses' | 'shop' | 'clothes';
+const TABS: Tab[] = ['desk', 'home', 'market', 'portfolio', 'bank', 'work', 'expenses', 'shop', 'clothes'];
 
 /** Segundos reales por tick (10 minutos del juego) en velocidad x1. */
 const REAL_SEC_PER_TICK = 2.1;
@@ -35,6 +35,7 @@ const REAL_SEC_PER_TICK = 2.1;
 const FAST_TICKS_PER_SEC = 40;
 
 const ICONS: Record<Tab, string> = {
+  desk: '<path d="M3 5h18v11H3zM8 20h8M12 16v4"/>',
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   market: '<path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/>',
   portfolio: '<rect x="4" y="7" width="16" height="12" rx="2"/><path d="M9 7V5h6v2"/>',
@@ -72,8 +73,21 @@ interface UI {
   panel: 'achs' | 'how' | 'credits' | 'confirmNew' | null;
   optTab: 'sound' | 'screen' | 'game' | 'guide' | 'save';
   phone: boolean;
+  phoneApp: 'home' | 'msgs' | 'bank' | 'news';
   goals: boolean;
+  wallet: boolean;
+  skip: boolean;
+  notes: Note[];
+  floats: { id: number; amount: number; until: number }[];
 }
+
+interface Note { id: number; text: string; kind: 'good' | 'bad' | 'info' | 'msg' | 'learn'; until: number; notice?: Notice; }
+
+const WHO: Record<string, [string, string, string]> = {
+  mom: ['👩', 'Mamá', 'Mom'], friend: ['🧑', 'Diego (amigo)', 'Diego (friend)'], boss: ['👔', 'Tu jefe', 'Your boss'],
+  bank: ['🏦', 'Banco', 'Bank'], shop: ['🛋️', 'Tienda de muebles', 'Furniture store'],
+};
+const shorten = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t);
 
 export function startApp(root: HTMLElement, restored?: GameState): () => GameState {
   let s: GameState;
@@ -83,7 +97,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, goals: false, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
+  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
@@ -93,6 +107,15 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   const tx = (k: Key) => t(L(), k);
   const m = (n: number, d?: number) => money(n, L(), d);
   const es = () => L() === 'es';
+  let noteId = 1;
+  let prevCash = s.cash, cashDelta = 0, lastFloat = 0;
+  /** Aviso pequeño a un lado de la pantalla que se va solo. */
+  function pushNote(text: string, kind: Note['kind'] = 'info', notice?: Notice, ms = 4200) {
+    ui.notes.unshift({ id: noteId++, text, kind, until: performance.now() + ms, notice });
+    if (ui.notes.length > 4) ui.notes.length = 4;
+  }
+  /** Avisos que no necesitan una ventana grande. */
+  const isSmall = (n: Notice) => n.kind === 'learn' || (!n.title && (n.kind === 'info' || n.kind === 'good'));
 
   // Estructura fija: el canvas de la casa y una capa de interfaz encima.
   root.innerHTML = '<div class="game"><canvas class="scene"></canvas><div class="hudlayer"></div><div class="joy" aria-hidden="true"><i></i></div></div>';
@@ -138,9 +161,14 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (k === 'e' || k === ' ') {
       const near = scene.nearby();
       if (near && !pcOpen() && !creating()) { ui.menu = near; render(); e.preventDefault(); }
+    } else if (k === 'c' && inGame() && !creating() && !ui.game && !ui.modal) {
+      togglePhone();
+      render();
     } else if (k === 'escape') {
       if (!inGame() || creating()) return;
-      if (pcOpen()) stopActivity(s);
+      if (ui.phone) togglePhone();
+      else if (pcOpen() && ui.tab !== 'desk') { ui.tab = 'desk'; ui.stockId = null; }
+      else if (pcOpen()) stopActivity(s);
       else if (!ui.menu && !ui.modal && !ui.game) ui.pause = !ui.pause;
       ui.menu = null;
       render();
@@ -178,20 +206,39 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       }
       if (acc > 5) acc = 0;
     }
+    while (inGame() && s.inbox.length && isSmall(s.inbox[0])) {
+      const n = s.inbox.shift()!;
+      if (n.kind === 'learn') pushNote(`📘 ${tx('learned')}: ${n.title ? n.title[L()] : ''} · ${es() ? 'toca para leer' : 'tap to read'}`, 'learn', n, 7000);
+      else pushNote(n.text[L()], n.kind === 'good' ? 'good' : 'info', undefined, 5000);
+      sfx('good');
+    }
     if (inGame() && !ui.modal && s.inbox.length) {
       ui.modal = s.inbox.shift()!;
       sfx(ui.modal.kind === 'bad' ? 'bad' : ui.modal.kind === 'good' ? 'coin' : 'good');
     }
+    // Números flotantes cuando cambia el efectivo.
+    if (s.cash !== prevCash) { cashDelta += s.cash - prevCash; prevCash = s.cash; }
+    if (Math.abs(cashDelta) >= 1 && now - lastFloat > 350) {
+      ui.floats.push({ id: noteId++, amount: cashDelta, until: now + 1600 });
+      if (ui.floats.length > 3) ui.floats.shift();
+      cashDelta = 0; lastFloat = now;
+    } else if (Math.abs(cashDelta) < 1 && now - lastFloat > 2000) cashDelta = 0;
+    ui.floats = ui.floats.filter((f) => f.until > now);
     if (s.shifts > prevShifts) sfx('coin');
     if (s.stats.missions > prevMissions) sfx('success');
-    if (s.nextMsgId > prevMsgs) sfx('msg');
+    if (s.nextMsgId > prevMsgs) {
+      sfx('msg');
+      const msg = s.phone[0];
+      if (msg && !ui.phone) pushNote(`${WHO[msg.from]?.[0] ?? '💬'} ${WHO[msg.from]?.[es() ? 1 : 2] ?? ''}: ${shorten(msg.text[L()], 60)}`, 'msg', undefined, 6500);
+    }
     prevMsgs = s.nextMsgId;
     prevShifts = s.shifts;
     if (s.chapter > prevChapter) sfx('success');
     prevChapter = s.chapter;
     prevMissions = s.stats.missions;
     if (ui.game && miniTick(ui.game, now)) render();
-    if (ui.toast && now > ui.toast.until) ui.toast = null;
+    if (ui.toast) { pushNote(ui.toast.text, ui.toast.bad ? 'bad' : 'good'); ui.toast = null; }
+    if (ui.notes.length && ui.notes.some((x) => x.until < now)) ui.notes = ui.notes.filter((x) => x.until >= now);
     scene.render(dt);
     drawPreview();
     if (inGame() && !creating()) updateTutorial();
@@ -212,6 +259,15 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       saveMeta(meta);
       lastSave = now;
     }
+  }
+
+  function togglePhone() {
+    ui.phone = !ui.phone;
+    ui.menu = null;
+    ui.phoneApp = ui.phone && unreadMsgs(s) ? 'msgs' : 'home';
+    if (ui.phone) ui.notes = ui.notes.filter((x) => x.kind !== 'msg');
+    else s.phone.forEach((x) => (x.read = true));
+    sfx('click');
   }
 
   // ---------- Acciones ----------
@@ -262,7 +318,17 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'deco': return run(buyDeco(s, arg));
       case 'cloth': { const had = s.wardrobe.includes(arg); const r = buyCloth(s, arg); if (r.ok && !had) sfx('coin'); return run(r); }
       case 'move': return run(moveHome(s, arg));
-      case 'phone': ui.phone = !ui.phone; ui.menu = null; if (!ui.phone) s.phone.forEach((x) => (x.read = true)); break;
+      case 'phone': togglePhone(); break;
+      case 'phoneApp': ui.phoneApp = arg as UI['phoneApp']; if (arg === 'msgs') setTimeout(() => { s.phone.forEach((x) => (x.read = true)); }, 1500); break;
+      case 'note': {
+        const nt = ui.notes.find((x) => x.id === n);
+        ui.notes = ui.notes.filter((x) => x.id !== n);
+        if (nt?.notice) ui.modal = nt.notice;
+        else if (nt?.kind === 'msg') { ui.phone = true; ui.phoneApp = 'msgs'; ui.menu = null; }
+        break;
+      }
+      case 'wallet': ui.wallet = !ui.wallet; break;
+      case 'skip': ui.skip = !ui.skip; break;
       case 'offer': { const r = acceptOffer(s, n); if (r.ok) { sfx('coin'); if (s.activity?.kind === 'out') { ui.phone = false; s.phone.forEach((x) => (x.read = true)); } } return run(r); }
       case 'expense': {
         const [cat, id] = arg.split(':');
@@ -295,10 +361,10 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'event': return run(resolveEvent(s, n));
       case 'crisis': return run(resolveCrisis(s, n));
       case 'out': ui.menu = null; return run(goOut(s, arg));
-      case 'auto': ui.menu = null; return run(setAutopilot(s, arg !== 'off', arg === 'week' ? 'week' : 'day'));
+      case 'auto': ui.menu = null; ui.skip = false; return run(setAutopilot(s, arg !== 'off', arg === 'week' ? 'week' : 'day'));
       case 'do': {
         ui.menu = null;
-        if (arg === 'pc') ui.tab = 'home';
+        if (arg === 'pc') { ui.tab = 'desk'; ui.stockId = null; }
         // Si el juego estaba en pausa, al empezar algo el tiempo vuelve a correr.
         if (arg !== 'pc' && s.settings.speed === 0) s.settings.speed = s.settings.startSpeed || 1;
         return run(startActivity(s, arg as ActivityKind));
@@ -335,7 +401,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         s.settings = { ...keep, speed: keep.startSpeed };
         meta.runs++;
         saveMeta(meta);
-        Object.assign(ui, { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, nameDraft: '', game: null, panel: null, screen: 'game' });
+        Object.assign(ui, { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, nameDraft: '', game: null, panel: null, screen: 'game' });
         break;
       }
       case 'closeSettings': ui.settings = false; break;
@@ -351,7 +417,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         deleteSave();
         s = newGame(undefined, lang);
         s.settings = { ...keep, speed: keep.startSpeed };
-        Object.assign(ui, { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, nameDraft: '', game: null });
+        Object.assign(ui, { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, nameDraft: '', game: null });
         break;
       }
       case 'restart': {
@@ -365,7 +431,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         s.tutorial = -1;
         meta.runs++;
         saveMeta(meta);
-        Object.assign(ui, { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, game: null });
+        Object.assign(ui, { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, game: null });
         break;
       }
       case 'av': {
@@ -402,8 +468,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     scene.setDemo(!inGame());
     setMusicMode(inGame() ? 'game' : 'title');
     const html = !inGame()
-      ? `<div class="hudlayer">${titleView()}${panelView()}${ui.settings ? settingsView() : ''}${ui.toast ? `<div class="toast" role="status">${esc(ui.toast.text)}</div>` : ''}</div>`
-      : `<div class="hudlayer">${creating() ? creator() : hud() + tutorialCard() + actionArea() + (pcOpen() ? pc() : '')}${ticker()}${ui.pause ? pauseView() : ''}${overlays()}</div>`;
+      ? `<div class="hudlayer">${titleView()}${panelView()}${ui.settings ? settingsView() : ''}${notesView()}</div>`
+      : `<div class="hudlayer">${creating() ? creator() : hud() + tutorialCard() + actionArea() + (pcOpen() ? pc() : '')}${pcOpen() ? "" : ticker()}${phoneTab()}${notesView()}${ui.pause ? pauseView() : ''}${overlays()}</div>`;
     morphdom(layer, html);
     joyEl.style.visibility = !inGame() || ui.pause || creating() || pcOpen() || ui.phone || ui.menu || ui.game || s.event || s.crisis || s.autopilot || (s.activity && s.activity.kind !== 'pc') ? 'hidden' : '';
   }
@@ -444,66 +510,98 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
   }
 
-  function needBar(label: string, v: number, cls: string) {
-    return `<div class="need ${v < 25 ? 'low' : ''}"><span>${label}</span><div class="nbar ${cls}"><i style="width:${v.toFixed(0)}%"></i></div></div>`;
+  function needRing(icon: string, label: string, v: number, cls: string) {
+    const pct = Math.max(0, Math.min(100, v));
+    return `<div class="ring ${cls} ${pct < 25 ? 'low' : ''}" title="${label}: ${pct.toFixed(0)}%" role="meter" aria-label="${label}" aria-valuenow="${pct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="bg" cx="18" cy="18" r="15"/><circle class="fg" cx="18" cy="18" r="15" pathLength="100" stroke-dasharray="${pct.toFixed(1)} 100"/></svg>
+      <span>${icon}</span><small>${label}</small></div>`;
+  }
+
+  function wallet() {
+    const inv = s.savings + portfolioValue(s);
+    const nw = netWorth(s);
+    const floats = ui.floats.map((f) => `<em id="fl${f.id}" class="float ${f.amount >= 0 ? 'pos' : 'neg'}">${f.amount >= 0 ? '+' : '−'}${m(Math.abs(f.amount), 0)}</em>`).join('');
+    const pop = ui.wallet ? `<div class="walletpop" data-act="wallet">
+      <div class="kv"><span>💵 ${es() ? 'Efectivo' : 'Cash'}</span><b>${m(s.cash)}</b></div>
+      <p>${es() ? 'Dinero en tu bolsillo. Con esto pagas comida, gastos y muebles, y compras acciones.' : 'Money in your pocket. You pay food, bills and furniture and buy stocks with it.'}</p>
+      <div class="kv"><span>📈 ${es() ? 'Invertido' : 'Invested'}</span><b>${m(inv)}</b></div>
+      <p>${es() ? `Banco ${m(s.savings, 0)} + acciones y otros ${m(portfolioValue(s), 0)}. Crece solo, pero para gastarlo primero lo sacas del banco o vendes.` : `Bank ${m(s.savings, 0)} + stocks and others ${m(portfolioValue(s), 0)}. It grows by itself, but you must withdraw or sell to spend it.`}</p>
+      ${s.debt > 0 ? `<div class="kv"><span>💳 ${es() ? 'Deuda' : 'Debt'}</span><b class="neg">−${m(s.debt)}</b></div>` : ''}
+      <div class="kv tot"><span>💎 ${es() ? 'Patrimonio' : 'Net worth'}</span><b>${m(nw)}</b></div>
+      <p>${es() ? 'Efectivo + invertido − deudas. Es tu riqueza total: cuenta para tus metas y para llegar al millón.' : 'Cash + invested − debts. Your total wealth: it counts for your goals and the million.'}</p>
+      <p class="muted small">${es() ? 'Toca para cerrar' : 'Tap to close'}</p>
+    </div>` : '';
+    return `<div class="wallet" role="button" tabindex="0" data-act="wallet" aria-expanded="${ui.wallet}" aria-label="${es() ? 'Ver tu dinero' : 'See your money'}">
+      <div class="wchip cash"><span>💵 ${es() ? 'Efectivo' : 'Cash'}</span><b>${m(s.cash, 0)}</b>${floats}</div>
+      <div class="wchip inv"><span>📈 ${es() ? 'Invertido' : 'Invested'}</span><b>${m(inv, 0)}</b></div>
+      <div class="wchip nw"><span>💎 ${es() ? 'Patrimonio' : 'Net worth'}</span><b>${m(nw, 0)}</b></div>
+      <div class="wq" aria-hidden="true">?</div>
+    </div>${pop}`;
   }
 
   function hud() {
     const nw = netWorth(s);
     const speeds: Speed[] = [0, 1, 2, 4];
     const day = Math.floor(s.day) + 1;
+    const canSkip = s.tutorial < 0 && !s.autopilot;
     return `<header class="hud">
       <div class="hrow">
         <div class="who"><b>${esc(s.avatar.name)}</b><span>${esc(STAGES[stageIndex(nw)].name[L()])}</span></div>
-        <div class="money"><span>${tx('cash')}</span><b>${m(s.cash)}</b></div>
-        <div class="money hide-s"><span>${tx('netWorth')}</span><b>${m(nw)}</b></div>
+        ${wallet()}
         <div class="clock"><b>${clock()}</b><span>${esc(WEEKDAYS[weekday(s)][L()])} · ${tx('day')} ${day}</span></div>
         <div class="controls">
           ${speeds.map((sp) => `<button class="spd ${s.settings.speed === sp ? 'on' : ''}" data-act="speed" data-arg="${sp}" aria-label="${sp === 0 ? tx('pause') : 'x' + sp}">${sp === 0 ? '❚❚' : 'x' + sp}</button>`).join('')}
-          <button class="gear phonebtn" data-act="phone" aria-label="${es() ? 'Celular' : 'Phone'}">📱${unreadMsgs(s) ? `<i>${unreadMsgs(s)}</i>` : ''}</button>
+          ${canSkip ? `<button class="spd skipbtn ${ui.skip ? 'on' : ''}" data-act="skip" aria-expanded="${ui.skip}" title="${es() ? 'Adelantar tiempo' : 'Skip ahead'}" aria-label="${es() ? 'Adelantar tiempo' : 'Skip ahead'}">⏩</button>` : ''}
           <button class="gear" data-act="pause" aria-label="${es() ? 'Menú' : 'Menu'}">☰</button>
         </div>
+        ${ui.skip && canSkip ? `<div class="skippop">
+          <button class="mbtn" data-act="auto" data-arg="day"><b>⏩ ${es() ? 'Hasta mañana' : 'Until tomorrow'}</b><span>${es() ? 'Tu personaje come, duerme y trabaja solo (cobra 80% del turno).' : 'Your character eats, sleeps and works alone (80% of shift pay).'}</span></button>
+          <button class="mbtn" data-act="auto" data-arg="week"><b>⏭ ${es() ? 'Hasta el finde' : 'To the weekend'}</b><span>${es() ? 'Se detiene si pasa algo importante.' : 'Stops if something important happens.'}</span></button>
+        </div>` : ''}
       </div>
-      <div class="needs">
-        ${needBar(es() ? 'Hambre' : 'Hunger', s.needs.hunger, 'h')}
-        ${needBar(es() ? 'Energía' : 'Energy', s.needs.energy, 'e')}
-        ${needBar(es() ? 'Ánimo' : 'Mood', s.needs.fun, 'f')}
-        ${needBar(es() ? 'Salud' : 'Health', s.needs.health, 'v')}
+      <div class="hrow2">
+        <div class="rings">
+          ${needRing('🍔', es() ? 'Hambre' : 'Hunger', s.needs.hunger, 'h')}
+          ${needRing('⚡', es() ? 'Energía' : 'Energy', s.needs.energy, 'e')}
+          ${needRing('😊', es() ? 'Ánimo' : 'Mood', s.needs.fun, 'f')}
+          ${needRing('❤️', es() ? 'Salud' : 'Health', s.needs.health, 'v')}
+        </div>
+        ${goalStrip(nw)}
       </div>
       ${s.debt > 0 ? `<div class="debtline ${s.debt > 500 ? 'warn' : ''}">${es() ? 'Deuda' : 'Debt'}: ${m(s.debt, 0)} / ${m(1000, 0)}</div>` : ''}
       ${s.settings.speed === 0 && !(s.activity && s.activity.kind !== 'pc') ? `<button class="pausetag" data-act="speed" data-arg="1">❚❚ ${es() ? 'En pausa · toca para seguir' : 'Paused · tap to resume'}</button>` : ''}
-      ${chapterChip(nw)}
-      ${missionChip()}
     </header>`;
   }
 
-  function chapterChip(nw: number) {
+  /** Capítulo y misión del día en una sola franja que se abre al tocarla. */
+  function goalStrip(nw: number) {
     if (s.tutorial >= 0) return '';
     const total = CHAPTERS.length;
-    const segs = Array.from({ length: total }, (_, i) => `<i class="${i < s.chapter ? 'on' : i === s.chapter ? 'cur' : ''}"></i>`).join('');
+    const ms = s.mission;
+    const def = ms ? MISSION_BY_ID[ms.id] : null;
+    const reward = def ? `+$${def.reward}${def.contacts ? (es() ? ` y +${def.contacts} contacto` : ` and +${def.contacts} contact`) : ''}` : '';
+    const missionPart = ms && def ? `<span class="spart mis ${ms.done ? 'done' : ''}">${ms.done ? '✓' : '🎯'} ${esc(def.text[L()])}</span>` : '';
     if (s.chapter >= total) {
-      return `<div class="chapter won"><div class="chrow"><span>🏆</span><b>${es() ? '¡Millonario! Modo libre' : 'Millionaire! Free play'}</b></div><div class="segs">${segs}</div></div>`;
+      return `<div class="strip won"><div class="stripline"><span class="spart">🏆 ${es() ? '¡Millonario! Modo libre' : 'Millionaire! Free play'}</span>${missionPart}</div></div>`;
     }
     const ch = CHAPTERS[s.chapter];
     const done = ch.goals.filter((g) => goalDone(g, s, nw)).length;
-    const list = ui.goals ? `<ul class="goals">${ch.goals.map((g) => {
-      const [a, b] = g.progress(s, nw);
-      const ok = a >= b;
-      const pct = Math.max(0, Math.min(100, (a / b) * 100));
-      const nums = b > 1 ? `<span class="muted">${b >= 1000 ? m(Math.max(0, a), 0) + ' / ' + m(b, 0) : `${Math.max(0, Math.min(a, b))}/${b}`}</span>` : '';
-      return `<li class="${ok ? 'ok' : ''}"><span>${ok ? '✓' : '○'}</span><div><div class="row between"><span>${esc(g.text[L()])}</span>${nums}</div><div class="gbar"><i style="width:${pct}%"></i></div></div></li>`;
-    }).join('')}<li class="reward">🎁 ${es() ? 'Premio' : 'Reward'}: ${esc(ch.rewardText[L()])}</li></ul>` : '';
-    return `<div class="chapter" role="button" tabindex="0" data-act="goals" aria-expanded="${ui.goals}">
-      <div class="chrow"><span>📖</span><b>${es() ? 'Cap.' : 'Ch.'} ${s.chapter + 1}/${total} · ${esc(ch.title[L()])}</b><em>${done}/3 ${ui.goals ? '▴' : '▾'}</em></div>
-      <div class="segs">${segs}</div>${ui.goals ? `<p class="story">${esc(ch.story[L()])}</p>` : ''}${list}</div>`;
-  }
-
-  function missionChip() {
-    const ms = s.mission;
-    const def = ms ? MISSION_BY_ID[ms.id] : null;
-    if (!ms || !def || s.tutorial >= 0) return '';
-    const reward = `+$${def.reward}${def.contacts ? (es() ? ` y +${def.contacts} contacto` : ` and +${def.contacts} contact`) : ''}`;
-    return `<div class="mission ${ms.done ? 'done' : ''}"><span>${ms.done ? '✓' : '🎯'}</span><span>${esc(def.text[L()])}</span><b>${ms.done ? (es() ? 'Lista' : 'Done') : reward}</b></div>`;
+    const segs = Array.from({ length: total }, (_, i) => `<i class="${i < s.chapter ? 'on' : i === s.chapter ? 'cur' : ''}"></i>`).join('');
+    const open = ui.goals ? `<div class="stripbody">
+      <div class="segs">${segs}</div>
+      <p class="story">${esc(ch.story[L()])}</p>
+      <ul class="goals">${ch.goals.map((g) => {
+        const [a, b] = g.progress(s, nw);
+        const ok = a >= b;
+        const pct = Math.max(0, Math.min(100, (a / b) * 100));
+        const nums = b > 1 ? `<span class="muted">${b >= 1000 ? m(Math.max(0, a), 0) + ' / ' + m(b, 0) : `${Math.max(0, Math.min(a, b))}/${b}`}</span>` : '';
+        return `<li class="${ok ? 'ok' : ''}"><span>${ok ? '✓' : '○'}</span><div><div class="row between"><span>${esc(g.text[L()])}</span>${nums}</div><div class="gbar"><i style="width:${pct}%"></i></div></div></li>`;
+      }).join('')}<li class="reward">🎁 ${es() ? 'Premio del capítulo' : 'Chapter reward'}: ${esc(ch.rewardText[L()])}</li></ul>
+      ${ms && def ? `<div class="mission ${ms.done ? 'done' : ''}"><span>${ms.done ? '✓' : '🎯'}</span><span>${es() ? 'Misión de hoy' : "Today's mission"}: ${esc(def.text[L()])}</span><b>${ms.done ? (es() ? 'Lista' : 'Done') : reward}</b></div>` : ''}
+    </div>` : '';
+    return `<div class="strip ${ui.goals ? 'open' : ''}" role="button" tabindex="0" data-act="goals" aria-expanded="${ui.goals}">
+      <div class="stripline"><span class="spart ch">📖 ${es() ? 'Cap.' : 'Ch.'} ${s.chapter + 1}/${total} · ${esc(ch.title[L()])} <em>${done}/3</em></span>${missionPart}<span class="caret">${ui.goals ? '▴' : '▾'}</span></div>
+      ${open}</div>`;
   }
 
   const ACT_LABEL: Record<ActivityKind, { es: string; en: string }> = {
@@ -567,7 +665,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     }
     const near = scene.nearby();
     if (s.autopilot) return `<div class="hintbar"><span class="pill">${es() ? `Piloto automático hasta ${weekdayOf(s.autoUntil) === 5 && s.autoUntil - Math.floor(s.day) > 1 ? 'el sábado' : 'mañana'}` : `Autopilot until ${weekdayOf(s.autoUntil) === 5 && s.autoUntil - Math.floor(s.day) > 1 ? 'Saturday' : 'tomorrow'}`}</span><button class="btn sm ghost" data-act="auto" data-arg="off">${es() ? 'Detener' : 'Stop'}</button></div>`;
-    return `<div class="hintbar">${s.tutorial < 0 ? `<span class="autos"><button class="btn sm ghost auto" data-act="auto" data-arg="day" title="${es() ? 'Come, duerme y trabaja solo hasta mañana (cobra 80% del turno).' : 'Eats, sleeps and works by itself until tomorrow (80% shift pay).'}">⏩ ${es() ? 'Saltar día' : 'Skip day'}</button><button class="btn sm ghost auto" data-act="auto" data-arg="week" title="${es() ? 'Piloto automático hasta el sábado. Se detiene si pasa algo importante.' : 'Autopilot until Saturday. Stops if something important happens.'}">⏭ ${es() ? 'Hasta el finde' : 'To the weekend'}</button></span>` : ''}${near ? `<button class="btn use" data-act="interact">${es() ? 'Usar' : 'Use'}: ${OBJ_NAME[near][L()]} <kbd>E</kbd></button>` : `<span class="muted small">${es() ? 'Toca un mueble o camina con WASD / joystick' : 'Tap furniture or walk with WASD / joystick'}</span>`}</div>`;
+    return `<div class="hintbar">${near ? `<button class="btn use" data-act="interact">${es() ? 'Usar' : 'Use'}: ${OBJ_NAME[near][L()]} <kbd>E</kbd></button>` : `<span class="muted small">${es() ? 'Toca un mueble o camina con WASD / joystick' : 'Tap furniture or walk with WASD / joystick'}</span>`}</div>`;
   }
 
   function outingsMenu() {
@@ -591,22 +689,128 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       <span class="eyebrow">${es() ? 'Cachuelos (pagan al toque)' : 'Side gigs (pay right away)'}</span>${OUTINGS.filter((o) => o.gig && !o.hidden).map(row).join('')}</div>`;
   }
 
+  const APP_INFO: Record<Exclude<Tab, 'desk'>, { name: [string, string]; desc: [string, string] }> = {
+    home: { name: ['Resumen', 'Summary'], desc: ['Tu progreso, tu semana y qué hacer ahora', 'Your progress, your week and what to do now'] },
+    market: { name: ['Bolsa', 'Stocks'], desc: ['Compra y vende acciones', 'Buy and sell stocks'] },
+    portfolio: { name: ['Cartera', 'Portfolio'], desc: ['Todo lo que tienes invertido', 'Everything you have invested'] },
+    bank: { name: ['Banco', 'Bank'], desc: ['Ahorro seguro y deudas', 'Safe savings and debts'] },
+    work: { name: ['Trabajo', 'Work'], desc: ['Cursos y mejores empleos', 'Courses and better jobs'] },
+    expenses: { name: ['Gastos', 'Bills'], desc: ['Comida, transporte, ocio y seguro', 'Food, transport, fun and insurance'] },
+    shop: { name: ['Tienda', 'Shop'], desc: ['Muebles, decoración y mudanzas', 'Furniture, decor and moving'] },
+    clothes: { name: ['Ropa', 'Clothes'], desc: ['Prendas que te dan bonos', 'Clothes that give bonuses'] },
+  };
+  const appName = (k: Tab) => (k === 'desk' ? 'BullOS' : APP_INFO[k].name[es() ? 0 : 1]);
+
   function pc() {
-    return `<div class="pc" role="dialog" aria-label="PC">
-      <div class="pcbar"><b>BullOS</b><span class="muted small">${clock()}</span><button class="x" data-act="closePc" aria-label="${tx('close')}">×</button></div>
-      <nav class="pcnav">${tabs().map((k) => `<button class="navbtn ${ui.tab === k ? 'on' : ''}" data-act="tab" data-arg="${k}">
-        <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${k === 'shop' ? (es() ? 'Tienda' : 'Shop') : k === 'clothes' ? (es() ? 'Ropa' : 'Clothes') : tx(k)}</span></button>`).join('')}</nav>
-      <main class="pcmain">${view()}</main>
+    const apps = tabs() as Exclude<Tab, 'desk'>[];
+    const taskbar = `<div class="taskbar">
+      <button class="start ${ui.tab === 'desk' ? 'on' : ''}" data-act="tab" data-arg="desk" aria-label="${es() ? 'Escritorio' : 'Desktop'}">🐂 <b>BullOS</b></button>
+      <div class="tbapps">${apps.map((k) => `<button class="tbapp ${ui.tab === k ? 'on' : ''}" data-act="tab" data-arg="${k}" title="${appName(k)}" aria-label="${appName(k)}"><span class="appic ic-${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg></span></button>`).join('')}</div>
+      <span class="tclock">${clock()}</span>
+      <button class="btn sm ghost shut" data-act="closePc">⏻ ${es() ? 'Apagar' : 'Shut down'}</button>
+    </div>`;
+    if (ui.tab === 'desk') {
+      return `<div class="pc os" role="dialog" aria-label="PC">
+        <div class="wallpaper">
+          <div class="deskhead"><b>${es() ? 'Hola' : 'Hi'}, ${esc(s.avatar.name)}</b><span>${es() ? 'Toca una app para abrirla' : 'Tap an app to open it'}</span></div>
+          <div class="icons">${apps.map((k) => `<button class="app" data-act="tab" data-arg="${k}">
+            <span class="appic ic-${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg></span>
+            <b>${appName(k)}</b><small>${APP_INFO[k].desc[es() ? 0 : 1]}</small></button>`).join('')}</div>
+          <aside class="sticky"><b>📌 ${tx('nextStep')}</b><p>${esc(nextStep())}</p></aside>
+        </div>
+        ${taskbar}
+      </div>`;
+    }
+    const back = ui.tab === 'market' && ui.stockId ? 'back' : 'tab';
+    return `<div class="pc os" role="dialog" aria-label="${appName(ui.tab)}">
+      <div class="wallpaper dim">
+        <div class="win">
+          <div class="wintitle">
+            <button class="winback" data-act="${back}" data-arg="desk" aria-label="${es() ? 'Volver' : 'Back'}">←</button>
+            <span class="appic sm ic-${ui.tab}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[ui.tab]}</svg></span>
+            <b>${appName(ui.tab)}</b>
+            <button class="x" data-act="tab" data-arg="desk" aria-label="${tx('close')}">×</button>
+          </div>
+          <main class="pcmain">${view()}</main>
+        </div>
+      </div>
+      ${taskbar}
     </div>`;
   }
 
+  function notesView() {
+    if (!ui.notes.length) return '';
+    return `<div class="notes" role="status" aria-live="polite">${ui.notes.map((n) => `<button id="nt${n.id}" class="note ${n.kind}" data-act="note" data-n="${n.id}">${esc(n.text)}</button>`).join('')}</div>`;
+  }
+
+  function phoneTab() {
+    if (!inGame() || creating() || ui.phone || pcOpen() || ui.game) return '';
+    const u = unreadMsgs(s);
+    return `<button class="phonetab ${u ? 'has' : ''}" data-act="phone" aria-label="${es() ? 'Abrir celular (tecla C)' : 'Open phone (C key)'}">📱${u ? `<i>${u}</i>` : ''}<kbd>C</kbd></button>`;
+  }
+
+  function phoneMsgs() {
+    const today = Math.floor(s.day);
+    return s.phone.length ? `<ul class="msgs">${s.phone.map((msg) => {
+      const w = WHO[msg.from];
+      const o = msg.offer;
+      let offer = '';
+      if (o) {
+        const expired = today > o.until;
+        const label = o.kind === 'furn' ? (es() ? `Comprar ($${o.amount})` : `Buy ($${o.amount})`) : o.kind === 'gig' ? (es() ? 'Aceptar turno' : 'Take the shift') : (es() ? 'Aceptar trabajo' : 'Take the job');
+        offer = o.done ? `<span class="pill">${es() ? 'Aceptado' : 'Accepted'}</span>` : expired ? `<span class="muted small">${es() ? 'Venció' : 'Expired'}</span>`
+          : `<button class="btn sm" data-act="offer" data-n="${msg.id}">${label}</button><span class="muted small">${o.until === today ? (es() ? 'Solo hoy' : 'Today only') : (es() ? `Hasta el día ${o.until + 1}` : `Until day ${o.until + 1}`)}</span>`;
+      }
+      return `<li class="${msg.read ? '' : 'new'}"><span class="ava">${w[0]}</span><div><div class="row between"><b>${w[es() ? 1 : 2]}</b><span class="muted small">${tx('day')} ${msg.day + 1}</span></div>
+        <p>${esc(msg.text[L()])}</p>${offer ? `<div class="btns">${offer}</div>` : ''}</div></li>`;
+    }).join('')}</ul>` : `<p class="muted pad">${es() ? 'No tienes mensajes todavía.' : 'No messages yet.'}</p>`;
+  }
+
+  function phoneBank() {
+    return `<div class="pbank">
+      <div class="pcard"><span>💵 ${es() ? 'Efectivo' : 'Cash'}</span><b>${m(s.cash)}</b></div>
+      <div class="pcard"><span>🏦 ${es() ? 'Ahorro (0% riesgo)' : 'Savings (0% risk)'}</span><b>${m(s.savings)}</b></div>
+      ${s.debt > 0 ? `<div class="pcard bad"><span>💳 ${es() ? 'Deuda' : 'Debt'}</span><b>${m(s.debt)}</b></div>` : ''}
+      <span class="eyebrow">${es() ? 'Guardar en el banco' : 'Put in the bank'}</span>
+      <div class="btns"><button class="btn sm" data-act="deposit" data-n="50">${m(50, 0)}</button><button class="btn sm" data-act="deposit" data-n="200">${m(200, 0)}</button><button class="btn sm" data-act="deposit" data-n="-1">${tx('all')}</button></div>
+      <span class="eyebrow">${es() ? 'Sacar del banco' : 'Take out'}</span>
+      <div class="btns"><button class="btn sm ghost" data-act="withdraw" data-n="50">${m(50, 0)}</button><button class="btn sm ghost" data-act="withdraw" data-n="200">${m(200, 0)}</button><button class="btn sm ghost" data-act="withdraw" data-n="-1">${tx('all')}</button></div>
+      ${s.debt > 0 ? `<button class="btn sm" data-act="paydebt">${tx('payDebt')}</button>` : ''}
+      <p class="muted small">${es() ? 'Para acciones y más opciones usa la app Bolsa o Banco de tu PC.' : 'For stocks and more options use the Stocks or Bank app on your PC.'}</p>
+    </div>`;
+  }
+
+  function phoneView() {
+    const u = unreadMsgs(s);
+    const appTitle = { home: '', msgs: es() ? 'Mensajes' : 'Messages', bank: es() ? 'Banco rápido' : 'Quick bank', news: es() ? 'Noticias' : 'News' }[ui.phoneApp];
+    const battery = Math.max(5, Math.round(s.needs.energy));
+    const body = ui.phoneApp === 'home'
+      ? `<div class="phome">
+          <div class="pclock"><b>${clock()}</b><span>${esc(WEEKDAYS[weekday(s)][L()])} · ${tx('day')} ${Math.floor(s.day) + 1}</span></div>
+          <div class="papps">
+            <button class="papp" data-act="phoneApp" data-arg="msgs"><span class="pic msg">💬${u ? `<i>${u}</i>` : ''}</span><small>${es() ? 'Mensajes' : 'Messages'}</small></button>
+            <button class="papp" data-act="phoneApp" data-arg="bank"><span class="pic bank">🏦</span><small>${es() ? 'Banco' : 'Bank'}</small></button>
+            <button class="papp" data-act="phoneApp" data-arg="news"><span class="pic news">📰</span><small>${es() ? 'Noticias' : 'News'}</small></button>
+          </div>
+          <p class="phint">${es() ? 'Tecla C o toca afuera para guardar el celular' : 'Press C or tap outside to put the phone away'}</p>
+        </div>`
+      : `<div class="pappbar"><button class="winback" data-act="phoneApp" data-arg="home" aria-label="${es() ? 'Volver' : 'Back'}">←</button><b>${appTitle}</b></div>
+        <div class="pbody">${ui.phoneApp === 'msgs' ? phoneMsgs() : ui.phoneApp === 'bank' ? phoneBank() : newsList(12)}</div>`;
+    return `<div class="overlay phoneov" data-act="phone"><div class="phone" role="dialog" aria-modal="true" aria-label="${es() ? 'Celular' : 'Phone'}" data-act="noop">
+      <div class="pstatus"><span>${clock()}</span><i class="notch"></i><span>📶 ${battery}%🔋</span></div>
+      <div class="pscreen">${body}</div>
+      <button class="homebar" data-act="${ui.phoneApp === 'home' ? 'phone' : 'phoneApp'}" data-arg="home" aria-label="${es() ? 'Inicio' : 'Home'}"><i></i></button>
+    </div></div>`;
+  }
+
   function tabs(): Tab[] {
-    return TABS.filter((k) => (k !== 'market' && k !== 'portfolio') || canInvest(s));
+    return TABS.filter((k) => k !== 'desk' && ((k !== 'market' && k !== 'portfolio') || canInvest(s)));
   }
 
   function view() {
-    if (!tabs().includes(ui.tab)) ui.tab = 'home';
+    if (ui.tab !== 'desk' && !tabs().includes(ui.tab)) ui.tab = 'desk';
     switch (ui.tab) {
+      case 'desk': return '';
       case 'home': return homeView();
       case 'market': return ui.stockId ? stockView(ui.stockId) : marketView();
       case 'portfolio': return portfolioView();
@@ -1017,30 +1221,6 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return `<footer class="ticker"><div class="track">${items}<b>•</b>${items}</div></footer>`;
   }
 
-  function phoneView() {
-    const WHO: Record<string, [string, string, string]> = {
-      mom: ['👩', 'Mamá', 'Mom'], friend: ['🧑', 'Diego (amigo)', 'Diego (friend)'], boss: ['👔', 'Tu jefe', 'Your boss'],
-      bank: ['🏦', 'Banco', 'Bank'], shop: ['🛋️', 'Tienda de muebles', 'Furniture store'],
-    };
-    const today = Math.floor(s.day);
-    const list = s.phone.length ? s.phone.map((msg) => {
-      const w = WHO[msg.from];
-      const o = msg.offer;
-      let offer = '';
-      if (o) {
-        const expired = today > o.until;
-        const label = o.kind === 'furn' ? (es() ? `Comprar ($${o.amount})` : `Buy ($${o.amount})`) : o.kind === 'gig' ? (es() ? 'Aceptar turno' : 'Take the shift') : (es() ? 'Aceptar trabajo' : 'Take the job');
-        offer = o.done ? `<span class="pill">${es() ? 'Aceptado' : 'Accepted'}</span>` : expired ? `<span class="muted small">${es() ? 'Venció' : 'Expired'}</span>`
-          : `<button class="btn sm" data-act="offer" data-n="${msg.id}">${label}</button><span class="muted small">${o.until === today ? (es() ? 'Solo hoy' : 'Today only') : (es() ? `Hasta el día ${o.until + 1}` : `Until day ${o.until + 1}`)}</span>`;
-      }
-      return `<li class="${msg.read ? '' : 'new'}"><span class="ava">${w[0]}</span><div><div class="row between"><b>${w[es() ? 1 : 2]}</b><span class="muted small">${tx('day')} ${msg.day + 1}</span></div>
-        <p>${esc(msg.text[L()])}</p>${offer ? `<div class="btns">${offer}</div>` : ''}</div></li>`;
-    }).join('') : `<li class="muted">${es() ? 'No tienes mensajes todavía.' : 'No messages yet.'}</li>`;
-    return `<div class="overlay" data-act="phone"><div class="phone" role="dialog" aria-modal="true" data-act="noop">
-      <div class="phonetop"><span>${clock()}</span><b>${es() ? 'Mensajes' : 'Messages'}</b><button class="x" data-act="phone" aria-label="${tx('close')}">×</button></div>
-      <ul class="msgs">${list}</ul></div></div>`;
-  }
-
   function overlays() {
     let out = '';
     if (s.gameOver) {
@@ -1097,7 +1277,6 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         <div class="evopts">${ev.options.map((o, i) => `<button class="btn ${i ? 'ghost' : ''}" data-act="event" data-n="${i}" ${o.cost && s.cash < o.cost ? 'disabled' : ''}>${esc(o.label[L()])}</button>`).join('')}</div>
       </div></div>`;
     }
-    if (ui.toast) out += `<div class="toast ${ui.toast.bad ? 'bad' : ''}" role="status">${esc(ui.toast.text)}</div>`;
     if (ui.modal) {
       const n = ui.modal;
       const title = n.title ? n.title[L()] : '';
@@ -1154,7 +1333,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar, Esc para el menú.' : 'Controls: click or tap to walk, WASD or arrows, E to use, Esc for the menu.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v1.4 · LM3Games</p>`;
+        <p class="muted small">${tx('disclaimer')} · v1.5 · LM3Games</p>`;
     }
     return `<div class="overlay"><div class="modal opts-modal" role="dialog" aria-modal="true">
         <h2>${tx('settings')}</h2>
