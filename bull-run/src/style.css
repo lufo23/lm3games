@@ -738,3 +738,39 @@ html.bigtext .hudlayer { zoom: 1.15; }
 .gainrow { justify-content: center; gap: 18px; flex-wrap: wrap; font-size: 13px; }
 .earn { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; margin: 6px 0 8px; background: rgb(34 197 94 / 0.1); border-radius: 10px; padding: 8px 10px; }
 .termrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 8px; border-radius: 8px; background: rgb(129 140 248 / 0.12); font-size: 13px; }
+
+/* ---------- v1.9 carrera y casa ---------- */
+.rankbox { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.rank { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 800; font-size: 0.8rem; background: #334155; color: #e2e8f0; }
+.rank.r1 { background: #0e7490; color: #ecfeff; }
+.rank.r2 { background: #7c3aed; color: #f5f3ff; }
+.rank.r3 { background: linear-gradient(90deg, #f59e0b, #fbbf24); color: #422006; }
+.ctree { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ctree li { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 10px; background: rgba(255,255,255,0.03); position: relative; }
+.ctree li + li::before { content: ''; position: absolute; left: 19px; top: -8px; height: 8px; border-left: 2px dashed rgba(255,255,255,0.2); }
+.ctree .dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 0.75rem; background: #1f2937; flex: none; }
+.ctree li.cur { background: rgba(34,197,94,0.14); outline: 1px solid rgba(34,197,94,0.5); }
+.ctree li.cur .dot { background: #22c55e; color: #052e16; }
+.ctree li.done .dot { background: #15803d; color: #fff; }
+.ctree li.open .dot { background: #0ea5e9; color: #fff; }
+.ctree li.lock { opacity: 0.6; }
+.ctree li div { display: flex; flex-direction: column; }
+.bicons { display: inline-flex; gap: 6px; margin-left: 6px; font-size: 0.75rem; }
+.bicons i { font-style: normal; background: rgba(255,255,255,0.06); padding: 1px 6px; border-radius: 8px; }
+li.trying { outline: 1px dashed #f59e0b; border-radius: 10px; }
+.tryline { color: #fbbf24; margin-top: 6px; }
+.interview { max-width: 460px; }
+.ivhead { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; }
+.ivhead .boss { font-size: 2.4rem; }
+.ivhead .bubble { background: #f8fafc; color: #0f172a; padding: 10px 12px; border-radius: 14px 14px 14px 2px; font-weight: 700; margin: 0; }
+.ivopts { display: grid; gap: 8px; margin: 8px 0; }
+.ivbtn { text-align: left; white-space: normal; }
+.ivbtn.right { background: rgba(34,197,94,0.25) !important; outline: 2px solid #22c55e; opacity: 1 !important; }
+.ivbtn.wrong { background: rgba(239,68,68,0.25) !important; outline: 2px solid #ef4444; opacity: 1 !important; }
+.ivbtn.dim { opacity: 0.45; }
+.promobox { text-align: center; position: relative; overflow: hidden; }
+.tstreak, .theadline { display: block; font-size: 0.78rem; margin-top: 4px; }
+.tstreak { color: #fbbf24; font-weight: 700; }
+.theadline { color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+.tryfloat { position: fixed; right: 64px; bottom: 96px; z-index: 30; background: #0f172a; border: 2px solid #f59e0b; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); font-size: 0.75rem; font-weight: 700; color: #fbbf24; max-width: 150px; text-align: center; }
+.tryfloat canvas { background: radial-gradient(circle at 50% 70%, #334155, #0f172a); border-radius: 12px; }

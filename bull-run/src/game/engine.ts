@@ -2,6 +2,7 @@
 // cobra gastos y genera noticias. No sabe nada de la pantalla.
 
 import { addXp, levelPayBonus } from './progress';
+import { addCareer, billsTotal, petUpkeep, rankBonus, RANKS } from './career';
 import { checkAlerts, closeCandle, loanInterest, matureTerms, maybeOfferIpo, maybeOfferTrade, resolveIpos, termsValue } from './invest';
 import { dailySuspicion, getCaught, luxuryUpkeep, payFirm } from './wallst';
 import {
@@ -138,6 +139,12 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     xp: 0,
     cases: { normal: 0, gold: 0 },
     levelUps: [],
+    jobRank: 0,
+    jobScore: 0,
+    interviewBlock: {},
+    visitor: null,
+    origin: 'street',
+    promo: null,
     settings: { lang, edu: true, speed: 1, music: true, sfx: true, musicVol: 70, sfxVol: 80, startSpeed: 1, bigText: false, joystick: 'auto' },
   };
   for (const d of STOCKS) {
@@ -180,7 +187,7 @@ export function stageIndex(worth: number): number {
 }
 
 export function weeklyCosts(s: GameState): number {
-  return EXPENSE_CATS.reduce((sum, c) => sum + optCost(s, expenseOpt(s, c).cost), 0) + luxuryUpkeep(s);
+  return EXPENSE_CATS.reduce((sum, c) => sum + optCost(s, expenseOpt(s, c).cost), 0) + luxuryUpkeep(s) + billsTotal(s, priceMult(s)) + petUpkeep(s, priceMult(s));
 }
 
 /** Cuánto cuestan las cosas donde vives (continente e inflación). */
@@ -227,7 +234,7 @@ export function jobPay(s: GameState, id: string): number {
 }
 
 export function shiftPay(s: GameState): number {
-  return Math.round((currentPay(s) / 5) * (1 + outfitEffect(s.avatar.outfit).pay + levelPayBonus(s.level ?? 1)));
+  return Math.round((currentPay(s) / 5) * (1 + outfitEffect(s.avatar.outfit).pay + levelPayBonus(s.level ?? 1) + rankBonus(s)));
 }
 
 /** Minutos del reloj (0 a 1439). */
@@ -607,6 +614,8 @@ function endOfWeek(s: GameState) {
   if (s.debt > debt0 + 0.5) lines.push([`Nueva deuda: ${mm(s.debt - debt0)}`, `New debt: ${mm(s.debt - debt0)}`]);
   if (s.firm) lines.push([`Tu firma: ${firmProfit >= 0 ? '+' : '-'}${mm(Math.abs(firmProfit))}`, `Your firm: ${firmProfit >= 0 ? '+' : '-'}${mm(Math.abs(firmProfit))}`]);
   if (li > 0) lines.push([`Interés del préstamo: +${mm(li)} (debes ${mm(s.loan)})`, `Loan interest: +${mm(li)} (you owe ${mm(s.loan)})`]);
+  { const b = billsTotal(s, priceMult(s)); if (b > 0) lines.push([`Cuentas (luz, agua, internet, celular): -${mm(b)}`, `Bills (power, water, internet, phone): -${mm(b)}`]); }
+  if (petUpkeep(s, priceMult(s)) > 0) lines.push([`Comida del gato: -${mm(petUpkeep(s, priceMult(s)))}`, `Cat food: -${mm(petUpkeep(s, priceMult(s)))}`]);
   if (luxuryUpkeep(s) > 0) lines.push([`Mantenimiento de lujos: -${mm(luxuryUpkeep(s))}`, `Luxury upkeep: -${mm(luxuryUpkeep(s))}`]);
   lines.push([`Efectivo: ${mm(cash0)} → ${mm(s.cash)}`, `Cash: ${mm(cash0)} → ${mm(s.cash)}`]);
   notify(s, { kind: s.cash >= cash0 ? 'good' : 'bad', title: { es: 'Cierre de la semana', en: 'End of the week' }, text: { es: lines.map((l) => l[0]).join(' · '), en: lines.map((l) => l[1]).join(' · ') } });
@@ -810,6 +819,8 @@ export function setJob(s: GameState, id: string): Result {
   if (s.jobId !== id) {
     s.jobId = id;
     s.jobDays = 0;
+    s.jobRank = 0;
+    s.jobScore = 0;
   }
   return ok;
 }
@@ -859,6 +870,8 @@ export function activityDef(s: GameState, kind: ActivityKind): ActivityDef {
     case 'shower': return { ticks: 3, fast: false, label: { es: 'Duchándote', en: 'Showering' } };
     case 'relax': return { ticks: 6, fast: false, label: { es: 'Descansando en el balcón', en: 'Relaxing on the balcony' } };
     case 'gym': return { ticks: 6, fast: false, label: { es: 'Haciendo ejercicio', en: 'Working out' } };
+    case 'game': return { ticks: 6, fast: false, label: { es: 'Jugando en la consola', en: 'Playing on the console' } };
+    case 'pet': return { ticks: 3, fast: false, label: { es: 'Jugando con tu gato', en: 'Playing with your cat' } };
     case 'hospital': return { ticks: TICKS_PER_DAY * 2, fast: true, label: { es: 'En el hospital', en: 'In hospital' } };
     case 'out': {
       const o = OUTING_BY_ID[s.outing ?? ''];
@@ -879,6 +892,8 @@ export function startActivity(s: GameState, kind: ActivityKind): Result {
   if (kind === 'study' && n.energy < 15) return { ok: false, reason: { es: 'Estás muy cansado para estudiar.', en: 'Too tired to study.' } };
   const place = kind === 'shower' ? 'shower' : kind === 'relax' ? 'balcony' : kind === 'gym' ? 'gym' : null;
   if (place && !homeHas(s, place)) return { ok: false, reason: { es: 'Tu casa no tiene eso. Múdate a una más grande.', en: "Your home doesn't have that. Move to a bigger one." } };
+  if (kind === 'game' && !s.owned.includes('console')) return { ok: false, reason: { es: 'Primero compra una consola en la Tienda de la PC.', en: 'Buy a console in the PC Shop first.' } };
+  if (kind === 'pet' && !s.owned.includes('cat')) return { ok: false, reason: { es: 'No tienes mascota.', en: 'You have no pet.' } };
   if (kind === 'gym' && n.energy < 20) return { ok: false, reason: { es: 'Estás muy cansado para hacer ejercicio.', en: 'Too tired to work out.' } };
   if (kind === 'eat' && n.hunger > 95) return { ok: false, reason: { es: 'No tienes hambre.', en: "You're not hungry." } };
   if ((kind === 'sleep' || kind === 'nap') && n.energy > 90) return { ok: false, reason: { es: 'No tienes sueño.', en: "You're not sleepy." } };
@@ -1004,6 +1019,14 @@ function lifeTick(s: GameState) {
     case 'tv':
       n.fun += 5.5 * power(s, 'sofa') * decoFun;
       break;
+    case 'game':
+      n.fun += 7 * decoFun;
+      n.energy -= 0.1;
+      break;
+    case 'pet':
+      n.fun += 4.5;
+      n.health += 0.25;
+      break;
     case 'shower':
       n.fun += 3.5;
       n.health += 0.2;
@@ -1042,6 +1065,10 @@ function lifeTick(s: GameState) {
       if (s.furniture.desk >= 3) n.fun += 0.5 * decoFun;
       break;
   }
+  if (s.visitor) {
+    if (s.day >= s.visitor.until) s.visitor = null;
+    else n.fun += 0.6;
+  }
   // Salud: baja si descuidas tus necesidades; sube despacio si estás bien.
   if (a !== 'hospital') {
     if (n.hunger < 15) n.health -= 0.45;
@@ -1057,7 +1084,7 @@ function lifeTick(s: GameState) {
 
   if (s.activity && s.activity.kind !== 'pc') {
     s.activity.ticksLeft--;
-    const full = (a === 'eat' && n.hunger >= 100) || ((a === 'sleep' || a === 'nap') && n.energy >= 100 && clockMinutes(s) >= DAY_START_MIN && clockMinutes(s) < 12 * 60) || (a === 'tv' && n.fun >= 100);
+    const full = (a === 'eat' && n.hunger >= 100) || ((a === 'sleep' || a === 'nap') && n.energy >= 100 && clockMinutes(s) >= DAY_START_MIN && clockMinutes(s) < 12 * 60) || ((a === 'tv' || a === 'game' || a === 'pet') && n.fun >= 100);
     if (s.activity.ticksLeft <= 0 || full || (a === 'study' && !s.studying)) {
       if (a === 'work') finishShift(s);
       if (a === 'out') finishOuting(s);
@@ -1083,6 +1110,12 @@ function finishShift(s: GameState) {
   s.today.bestMult = Math.max(s.today.bestMult, s.workMult);
   s.stats.bestMult = Math.max(s.stats.bestMult, s.workMult);
   addXp(s, 15 * s.workMult);
+  const promo = addCareer(s, s.workMult);
+  if (promo != null) {
+    s.promo = promo;
+    addXp(s, 50);
+    addNews(s, 'life', 'good', { es: `¡Ascenso! Ahora eres ${RANKS[promo].es} de ${JOB_BY_ID[s.jobId].name.es}`, en: `Promotion! You are now ${RANKS[promo].en} ${JOB_BY_ID[s.jobId].name.en}` });
+  }
   s.workMult = 1;
   if (weekday(s) === 4 && s.lastPayWeek !== weekNo(Math.floor(s.day))) { s.activity = null; endOfWeek(s); }
   addNews(s, 'life', 'good', { es: `Terminaste tu turno: cobraste +$${pay}`, en: `Shift done: you got +$${pay}` });
@@ -1449,6 +1482,7 @@ export function migrate(saved: GameState): GameState {
   if (!Array.isArray(s.unlocked)) s.unlocked = [];
   if (!Array.isArray(s.deco)) s.deco = [];
   if (!Array.isArray(s.inbox)) s.inbox = [];
+  if (!s.interviewBlock) s.interviewBlock = {};
   // Quien ya jugaba no necesita el tutorial desde cero.
   // Partidas de antes de los capítulos: avanzar sin premios hasta donde ya llegaron.
   if (saved.chapter === undefined) {

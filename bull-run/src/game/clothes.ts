@@ -77,7 +77,25 @@ export type Outfit = Record<ClothSlot, string>;
 export const STARTER_OUTFIT: Outfit = { top: 'tee', bottom: 'jeans', shoes: 'sneakers', extra: 'none' };
 export const STARTER_WARDROBE = ['tee', 'jeans', 'sneakers', 'none'];
 
-/** Suma los beneficios de la ropa puesta. */
+// ---------- Sets de ropa ----------
+
+export interface OutfitSet { id: string; name: T; pieces: string[]; bonus: { pay?: number; fun?: number; energy?: number; social?: number; study?: number } }
+
+export const OUTFIT_SETS: OutfitSet[] = [
+  { id: 'exec', name: { es: 'Lobo ejecutivo', en: 'Executive wolf' }, pieces: ['blazer', 'suit', 'formal', 'watch'], bonus: { pay: 0.08, social: 1 } },
+  { id: 'office', name: { es: 'Oficinista', en: 'Office worker' }, pieces: ['shirt', 'suit', 'formal'], bonus: { pay: 0.05 } },
+  { id: 'athlete', name: { es: 'Atleta', en: 'Athlete' }, pieces: ['sport', 'joggers', 'running'], bonus: { energy: 0.1 } },
+  { id: 'chill', name: { es: 'Relajado', en: 'Chill' }, pieces: ['hoodie', 'shorts', 'boots', 'headphones'], bonus: { fun: 0.12 } },
+  { id: 'nerd', name: { es: 'Estudioso', en: 'Bookworm' }, pieces: ['polo', 'jeans', 'glasses'], bonus: { study: 0.1 } },
+];
+
+export function activeSets(outfit: Record<string, string> | undefined): OutfitSet[] {
+  if (!outfit) return [];
+  const on = new Set(Object.values(outfit));
+  return OUTFIT_SETS.filter((st) => st.pieces.every((p) => on.has(p)));
+}
+
+/** Suma los beneficios de la ropa puesta (y de los sets completos). */
 export function outfitEffect(o: Outfit | undefined): Required<ClothEffect> {
   const out = { pay: 0, fun: 0, energy: 0, social: 0, study: 0 };
   if (!o) return out;
@@ -89,6 +107,13 @@ export function outfitEffect(o: Outfit | undefined): Required<ClothEffect> {
     out.energy += e.energy ?? 0;
     out.social += e.social ?? 0;
     out.study += e.study ?? 0;
+  }
+  for (const st of activeSets(o)) {
+    out.pay += st.bonus.pay ?? 0;
+    out.fun += st.bonus.fun ?? 0;
+    out.energy += st.bonus.energy ?? 0;
+    out.social += st.bonus.social ?? 0;
+    out.study += st.bonus.study ?? 0;
   }
   return out;
 }

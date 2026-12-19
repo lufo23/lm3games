@@ -77,7 +77,7 @@ export interface Scheduled {
 }
 
 export type FurnitureSlot = 'bed' | 'kitchen' | 'sofa' | 'desk';
-export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out' | 'hospital' | 'shower' | 'relax' | 'gym';
+export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out' | 'hospital' | 'shower' | 'relax' | 'gym' | 'game' | 'pet';
 
 export type PhoneFrom = 'mom' | 'friend' | 'boss' | 'bank' | 'shop' | 'sec';
 
@@ -124,6 +124,9 @@ export interface Avatar {
   body: 'm' | 'f';
   /** Ropa puesta (ids de CLOTHES). */
   outfit: Record<'top' | 'bottom' | 'shoes' | 'extra', string>;
+  /** Ojos (0 normal, 1 felices, 2 grandes) y detalle de la cara (barba, pecas...). */
+  eyes?: number;
+  faceExtra?: number;
 }
 
 export interface Notice {
@@ -265,5 +268,15 @@ export interface GameState {
   cases: { normal: number; gold: number };
   /** Subidas de nivel que la interfaz todavía no celebró. */
   levelUps: { level: number; cash: number; gold: boolean; case: boolean }[];
+  /** Rango y puntos de desempeño en el trabajo actual. */
+  jobRank: number;
+  jobScore: number;
+  /** Día de la última entrevista fallida por trabajo. */
+  interviewBlock: Record<string, number>;
+  /** Amigo de visita en tu casa. */
+  visitor: { who: number; until: number } | null;
+  origin: 'street' | 'student' | 'family';
+  /** Ascenso recién ganado que la interfaz debe celebrar. */
+  promo: number | null;
   settings: { lang: Lang; edu: boolean; speed: Speed; music: boolean; sfx: boolean; musicVol: number; sfxVol: number; startSpeed: Speed; bigText: boolean; joystick: 'auto' | 'on' | 'off' };
 }

@@ -2,6 +2,7 @@
 import { JOB_BY_ID } from './data';
 import type { GameState, T } from './types';
 import { insiderBuy } from './wallst';
+import { VISITORS, startVisit } from './career';
 
 export interface EventOption {
   label: T;
@@ -25,6 +26,23 @@ const add = (s: GameState, k: 'hunger' | 'energy' | 'fun', v: number) => {
 };
 
 export const EVENTS: LifeEvent[] = [
+  {
+    id: 'visit',
+    title: { es: '¡Visita!', en: 'A visit!' },
+    text: { es: 'Un amigo te escribe: "¿Paso por tu casa un rato? Llevo ganas de conversar". Tendrías que comprar algo para picar.', en: 'A friend texts: "Can I come over for a while? I want to catch up". You would need to buy some snacks.' },
+    when: (s) => s.day >= 4 && !s.visitor,
+    options: [
+      { label: { es: '¡Claro, ven! (-$15)', en: 'Sure, come over! (-$15)' }, cost: 15, run: (s, r) => {
+        s.cash -= 15;
+        const who = Math.floor((r || 0.5) * VISITORS.length) % VISITORS.length;
+        startVisit(s, who, 4);
+        add(s, 'fun', 15);
+        s.contacts += 1;
+        return { es: `${VISITORS[who].name} llegó a tu casa. Se quedará unas horas: tu ánimo sube mientras esté. +1 contacto.`, en: `${VISITORS[who].name} arrived. They will stay a few hours: your mood rises while they are here. +1 contact.` };
+      } },
+      { label: { es: 'Hoy no puedo', en: "Can't today" }, run: () => ({ es: 'Le dijiste que otro día.', en: 'You said another day.' }) },
+    ],
+  },
   {
     id: 'insider',
     title: { es: 'Un dato secreto', en: 'A secret tip' },

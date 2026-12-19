@@ -26,7 +26,8 @@ describe('motor de Bull Run', () => {
     s.expenses.leisure = 'gym';
     days(s, 7);
     expect(s.lastWeek).not.toBeNull();
-    expect(s.lastWeek!.expenses).toBe(15);
+    // 15 del gimnasio + 6 del plan de celular (cuentas fijas en casa de tus papás).
+    expect(s.lastWeek!.expenses).toBe(15 + 6);
   });
 
   it('trabajar un turno se cobra el viernes y cansa', () => {

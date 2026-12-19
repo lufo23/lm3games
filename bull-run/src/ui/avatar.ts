@@ -30,6 +30,8 @@ interface Look {
   bottom: { style: string; c: string; c2: string };
   shoes: { style: string; c: string; c2: string };
   extra: { style: string; c: string };
+  eyes: number;
+  faceExtra: number;
 }
 
 function lookOf(a: Avatar): Look {
@@ -46,6 +48,8 @@ function lookOf(a: Avatar): Look {
     bottom: { style: bot.style, c: bot.color ?? PANTS[a.pants] ?? PANTS[0], c2: bot.color2 ?? '#f8fafc' },
     shoes: { style: sh.style, c: sh.color ?? '#334155', c2: sh.color2 ?? '#f8fafc' },
     extra: { style: ex.style, c: ex.color ?? '#111827' },
+    eyes: a.eyes ?? 0,
+    faceExtra: a.faceExtra ?? 0,
   };
 }
 
@@ -495,7 +499,14 @@ function face(g: CanvasRenderingContext2D, L: Look, t: number, act: AvatarAction
   const blink = t % 3.7 < 0.12;
   const eyes: [number, number][] = [[3.2, -52.5], [9, -52.5]];
   for (const [ex, ey] of eyes) {
-    if (blink) {
+    if (L.eyes === 1 && !blink) {
+      // Ojos felices
+      g.strokeStyle = '#1b1b1b';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(ex, ey + 0.8, 1.9, Math.PI * 1.1, Math.PI * 1.9);
+      g.stroke();
+    } else if (blink) {
       g.strokeStyle = '#1b1b1b';
       g.lineWidth = 1.3;
       g.beginPath();
@@ -503,12 +514,13 @@ function face(g: CanvasRenderingContext2D, L: Look, t: number, act: AvatarAction
       g.lineTo(ex + 1.8, ey);
       g.stroke();
     } else {
+      const big = L.eyes === 2 ? 1.25 : 1;
       g.fillStyle = '#ffffff';
       g.beginPath();
-      g.ellipse(ex, ey, 2.1, 2.7, 0, 0, Math.PI * 2);
+      g.ellipse(ex, ey, 2.1 * big, 2.7 * big, 0, 0, Math.PI * 2);
       g.fill();
       g.fillStyle = '#1b1b1b';
-      circ(g, ex + 0.6, ey + 0.2, 1.45, false);
+      circ(g, ex + 0.6, ey + 0.2, 1.45 * big, false);
       g.fillStyle = '#ffffff';
       circ(g, ex + 1.1, ey - 0.6, 0.5, false);
     }
@@ -550,8 +562,46 @@ function face(g: CanvasRenderingContext2D, L: Look, t: number, act: AvatarAction
   // Mejilla
   g.fillStyle = 'rgba(240,120,110,0.33)';
   circ(g, 10.5, -48, 2.1, false);
+  faceDetail(g, L);
   g.strokeStyle = OUTLINE;
   g.lineWidth = 1.4;
+}
+
+/** Detalle elegido en el creador: barba, bigote, pecas, lunar o maquillaje. */
+function faceDetail(g: CanvasRenderingContext2D, L: Look) {
+  const k = L.faceExtra;
+  if (!k) return;
+  const hair = shade(L.hair, -5);
+  if (L.body === 'm' && k === 1) {
+    g.fillStyle = hair;
+    g.beginPath();
+    g.ellipse(6.5, -48.6, 3.6, 1.2, 0, 0, Math.PI * 2);
+    g.fill();
+  } else if (L.body === 'm' && k === 2) {
+    g.fillStyle = hair;
+    g.globalAlpha = 0.85;
+    g.beginPath();
+    g.moveTo(-1, -51);
+    g.quadraticCurveTo(-1, -40, 6, -40);
+    g.quadraticCurveTo(12.5, -40, 12, -50);
+    g.quadraticCurveTo(9, -45, 6.5, -45.4);
+    g.quadraticCurveTo(3, -45, 1, -51);
+    g.fill();
+    g.globalAlpha = 1;
+  } else if ((L.body === 'm' && k === 3) || (L.body === 'f' && k === 1)) {
+    g.fillStyle = 'rgba(150,80,40,0.55)';
+    for (const [x, y] of [[2, -49], [3.6, -48.2], [10, -49.8], [11.4, -48.8], [9.4, -48.2]]) circ(g, x, y, 0.55, false);
+  } else if (L.body === 'f' && k === 2) {
+    g.fillStyle = '#3b2416';
+    circ(g, 11, -46.2, 0.75, false);
+  } else if (L.body === 'f' && k === 3) {
+    g.fillStyle = 'rgba(168,85,247,0.35)';
+    for (const ex of [3.2, 9]) {
+      g.beginPath();
+      g.ellipse(ex, -55, 2.4, 1.1, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
 }
 
 // ---------- Peinados ----------

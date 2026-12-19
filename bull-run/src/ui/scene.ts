@@ -5,6 +5,7 @@ import { clockMinutes, homeOf, netWorth } from '../game/engine';
 import { viewTier } from '../game/progress';
 import type { ActivityKind, GameState } from '../game/types';
 import { drawAvatar, drawSleepingHead, type AvatarAction } from './avatar';
+import { VISITORS } from '../game/career';
 
 const TW = 64; // ancho de una baldosa en pantalla
 const TH = 32;
@@ -61,7 +62,7 @@ const DECO_TILES: Record<string, [number, number] | null> = {
 /** Qué mueble se usa para cada actividad. */
 export const ACTIVITY_OBJ: Record<ActivityKind, ObjId> = {
   sleep: 'bed', nap: 'bed', eat: 'kitchen', tv: 'sofa', work: 'door', study: 'desk', pc: 'desk', coffee: 'kitchen', out: 'door', hospital: 'door',
-  shower: 'shower', relax: 'balcony', gym: 'gym',
+  shower: 'shower', relax: 'balcony', gym: 'gym', game: 'sofa', pet: 'sofa',
 };
 
 export interface SceneApi {
@@ -88,6 +89,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   let time = 0;
   let demo = false;
   let nextDemo = 0;
+  const cat = { x: 5.5, y: 5.5, tx: 5.5, ty: 5.5, wait: 2, left: false };
 
   // ---------- Coordenadas ----------
   const iso = (x: number, y: number, z = 0) => ({ x: (x - y) * (TW / 2), y: (x + y) * (TH / 2) - z });
@@ -1037,7 +1039,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
           // Tele vieja con antena
           cbox(0.12, 2.5, 0.58, 0.95, 38, '#4b5563', 28);
           faceX(0.7, 2.58, 3.25, 33, 62, '#111827');
-          if (act === 'tv') tvShow(0.71, 2.6, 3.23, 34, 61);
+          if (act === 'tv' || act === 'game') tvShow(0.71, 2.6, 3.23, 34, 61);
           const a = toScreen(0.4, 2.95, 66);
           g.strokeStyle = '#6b7280';
           g.lineWidth = 1.5 * view.scale;
@@ -1052,7 +1054,7 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
           const y0 = 3 - w / 2;
           cbox(0.18, y0, 0.1, w, 52, '#111827', 36);
           faceX(0.28, y0 + 0.06, y0 + w - 0.06, 40, 84, '#0f172a');
-          if (act === 'tv') tvShow(0.29, y0 + 0.08, y0 + w - 0.08, 41, 83);
+          if (act === 'tv' || act === 'game') tvShow(0.29, y0 + 0.08, y0 + w - 0.08, 41, 83);
           else {
             // Reflejo de la pantalla apagada
             poly([toScreen(0.29, y0 + 0.2, 80), toScreen(0.29, y0 + 0.5, 80), toScreen(0.29, y0 + 0.25, 44), toScreen(0.29, y0 + 0.1, 44)], 'rgba(255,255,255,0.06)');
@@ -1062,7 +1064,14 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
             cbox(0.3, 3.57, 0.28, 0.28, 8, '#111827', 28);
           }
         }
-        if (act === 'tv') {
+        if (s.owned.includes('console')) {
+          // Consola sobre el mueble de la tele
+          cbox(0.2, 3.4, 0.4, 0.3, 5, '#0f172a', 28);
+          const led = toScreen(0.6, 3.55, 30.5);
+          g.fillStyle = act === 'game' ? '#22c55e' : '#38bdf8';
+          g.fillRect(led.x - 1.2 * view.scale, led.y - 1.2 * view.scale, 2.4 * view.scale, 2.4 * view.scale);
+        }
+        if (act === 'tv' || act === 'game') {
           // Luz de la tele en el piso
           const p = toScreen(1.6, 3, 0);
           const grd = g.createRadialGradient(p.x, p.y, 4, p.x, p.y, 90 * view.scale);
@@ -1291,7 +1300,8 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   function playerDrawable(s: GameState, act: ActivityKind | undefined): Drawable | null {
     if (act === 'work' || act === 'sleep' || act === 'nap' || act === 'out' || act === 'hospital') return null;
     let px = player.x, py = player.y, sitting = false, left = player.left, facing = player.facing;
-    if (act === 'tv') { px = 3.55; py = 3; sitting = true; left = true; facing = 'front'; }
+    if (act === 'tv' || act === 'game') { px = 3.55; py = 3; sitting = true; left = true; facing = 'front'; }
+    if (act === 'pet') { facing = 'front'; }
     if (act === 'pc' || act === 'study') { px = 3.6; py = 1.4; sitting = true; left = false; facing = 'back'; }
     if (act === 'study' && player.x >= 9.5 && homeOf(s).places.includes('office')) { px = 11.45; py = 1.55; left = true; facing = 'front'; }
     if (act === 'shower') { px = 9.5; py = 0.55; facing = 'front'; }
@@ -1301,7 +1311,8 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     let action: AvatarAction = 'none';
     if (act === 'eat') { action = 'eat'; facing = 'front'; left = true; }
     if (act === 'coffee') { action = 'eat'; facing = 'front'; left = true; }
-    if (act === 'tv') action = 'remote';
+    if (act === 'tv' || act === 'game') action = 'remote';
+    if (act === 'pet') action = 'wave';
     if (act === 'pc' || act === 'study') action = 'type';
     return {
       depth: px + py + (sitting ? 0.2 : 0),
@@ -1312,6 +1323,103 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
         g.scale(view.scale, view.scale);
         drawAvatar(g, s.avatar, 0, 0, { left, facing, step: act === 'gym' ? time * 14 : busy ? 0 : player.step, sitting, action, t: time });
         g.restore();
+      },
+    };
+  }
+
+  function catDrawable(s: GameState, act: ActivityKind | undefined, dt: number): Drawable {
+    const h = homeOf(s);
+    if (act === 'pet') { cat.tx = player.x + 0.6; cat.ty = player.y + 0.4; cat.wait = 1; }
+    const dx = cat.tx - cat.x, dy = cat.ty - cat.y;
+    const d = Math.hypot(dx, dy);
+    let walking = false;
+    if (d > 0.05) {
+      const sp = Math.min(d, dt * 0.7);
+      cat.x += (dx / d) * sp;
+      cat.y += (dy / d) * sp;
+      cat.left = dx - dy < 0;
+      walking = true;
+    } else if ((cat.wait -= dt) <= 0) {
+      const bl = blockedSet(s);
+      for (let i = 0; i < 12; i++) {
+        const x = 1 + Math.floor(Math.random() * (h.w - 2)), y = 1 + Math.floor(Math.random() * (h.h - 2));
+        if (!bl.has(`${x},${y}`)) { cat.tx = x + 0.5; cat.ty = y + 0.5; break; }
+      }
+      cat.wait = 3 + Math.random() * 6;
+    }
+    return {
+      depth: cat.x + cat.y,
+      draw: () => {
+        const p = toScreen(cat.x, cat.y);
+        const k = view.scale;
+        g.save();
+        g.translate(p.x, p.y);
+        g.scale(cat.left ? -k : k, k);
+        const hop = walking ? Math.abs(Math.sin(time * 10)) * 1.5 : 0;
+        g.fillStyle = 'rgba(0,0,0,0.18)';
+        g.beginPath(); g.ellipse(0, 0, 10, 4, 0, 0, Math.PI * 2); g.fill();
+        const fur = '#f59e0b', dark = '#b45309';
+        // Cola
+        g.strokeStyle = fur; g.lineWidth = 3; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(-8, -8 - hop); g.quadraticCurveTo(-16, -14 + Math.sin(time * 3) * 4, -12, -22 + Math.sin(time * 3) * 3); g.stroke();
+        // Cuerpo
+        g.fillStyle = fur;
+        g.beginPath(); g.ellipse(0, -8 - hop, 10, 6, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = dark;
+        g.fillRect(-4, -14 - hop, 2, 5); g.fillRect(1, -14 - hop, 2, 5);
+        // Patas
+        g.fillStyle = fur;
+        const st = walking ? Math.sin(time * 12) * 2 : 0;
+        g.fillRect(-7 + st, -4, 3, 4); g.fillRect(4 - st, -4, 3, 4);
+        // Cabeza
+        g.beginPath(); g.arc(10, -14 - hop, 6, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(6, -18 - hop); g.lineTo(7, -24 - hop); g.lineTo(10, -19 - hop); g.fill();
+        g.beginPath(); g.moveTo(11, -19 - hop); g.lineTo(14, -24 - hop); g.lineTo(15, -17 - hop); g.fill();
+        g.fillStyle = '#1b1b1b';
+        const blink = time % 4 < 0.15;
+        if (blink) { g.fillRect(9, -15 - hop, 2, 0.8); g.fillRect(12.5, -15 - hop, 2, 0.8); }
+        else { g.beginPath(); g.arc(10, -15 - hop, 1, 0, Math.PI * 2); g.arc(13.5, -15 - hop, 1, 0, Math.PI * 2); g.fill(); }
+        g.fillStyle = '#f472b6';
+        g.beginPath(); g.arc(12, -12.5 - hop, 0.9, 0, Math.PI * 2); g.fill();
+        if (act === 'pet') {
+          g.fillStyle = '#ef4444';
+          g.font = 'bold 10px system-ui';
+          g.fillText('♥', 4, -30 - Math.abs(Math.sin(time * 3)) * 6);
+        }
+        g.restore();
+      },
+    };
+  }
+
+  function visitorDrawable(s: GameState): Drawable {
+    const v = VISITORS[s.visitor!.who % VISITORS.length];
+    const look = { ...s.avatar, ...v, outfit: { top: 'tee', bottom: v.body === 'f' ? 'skirt' : 'jeans', shoes: 'sneakers', extra: 'none' } };
+    const bl = blockedSet(s);
+    let px = 4.5, py = 4.5, best = 1e9;
+    const h = homeOf(s);
+    for (let x = 1; x < Math.min(h.w, 8) - 1; x++) for (let y = 1; y < h.h - 1; y++) {
+      if (bl.has(`${x},${y}`)) continue;
+      const d = Math.hypot(x + 0.5 - 5.6, y + 0.5 - 3.9) + (Math.hypot(x + 0.5 - player.x, y + 0.5 - player.y) < 1.6 ? 10 : 0) + (Math.abs(x - y - 0.55) < 1.2 ? 10 : 0);
+      if (d < best) { best = d; px = x + 0.5; py = y + 0.5; }
+    }
+    return {
+      depth: px + py,
+      draw: () => {
+        const p = toScreen(px, py);
+        g.save();
+        g.translate(p.x, p.y);
+        g.scale(view.scale, view.scale);
+        drawAvatar(g, look, 0, 0, { left: true, facing: 'front', step: 0, t: time + 1.3, action: Math.floor(time / 3) % 3 === 0 ? 'wave' : 'none' });
+        g.restore();
+        const q = toScreen(px, py, 80);
+        g.font = `bold ${11 * view.scale}px system-ui`;
+        g.textAlign = 'center';
+        g.fillStyle = 'rgba(15,23,42,0.75)';
+        const w = g.measureText(v.name).width + 10 * view.scale;
+        g.fillRect(q.x - w / 2, q.y - 12 * view.scale, w, 16 * view.scale);
+        g.fillStyle = '#fff';
+        g.fillText(v.name, q.x, q.y);
+        g.textAlign = 'start';
       },
     };
   }
@@ -1364,6 +1472,8 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     const items = furniture(s, act);
     const pd = playerDrawable(s, act);
     if (pd) items.push(pd);
+    if (s.owned.includes('cat')) items.push(catDrawable(s, act, dt));
+    if (s.visitor) items.push(visitorDrawable(s));
     items.sort((a, b) => a.depth - b.depth);
     for (const it of items) it.draw();
 
