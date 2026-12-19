@@ -765,3 +765,27 @@ export function buyDeco(s: GameState, id: string): Result {
   s.deco.push(id);
   return ok;
 }
+
+/**
+ * Completa una partida guardada con una versión anterior del juego:
+ * agrega lo que le falte (inversiones nuevas, tutorial, estadísticas...).
+ */
+export function migrate(saved: GameState): GameState {
+  const fresh = newGame(saved.rng ?? 1, saved.settings?.lang ?? 'es');
+  const s = { ...fresh, ...saved } as GameState;
+  s.settings = { ...fresh.settings, ...(saved.settings ?? {}) };
+  s.needs = { ...fresh.needs, ...(saved.needs ?? {}) };
+  s.furniture = { ...fresh.furniture, ...(saved.furniture ?? {}) };
+  s.avatar = { ...fresh.avatar, ...(saved.avatar ?? {}) };
+  s.stats = { ...fresh.stats, ...(saved.stats ?? {}) };
+  s.expenses = { ...fresh.expenses, ...(saved.expenses ?? {}) };
+  if (!Array.isArray(s.unlocked)) s.unlocked = [];
+  if (!Array.isArray(s.deco)) s.deco = [];
+  if (!Array.isArray(s.inbox)) s.inbox = [];
+  // Quien ya jugaba no necesita el tutorial desde cero.
+  if (saved.tutorial === undefined) s.tutorial = saved.shifts > 0 ? -1 : 0;
+  for (const d of STOCKS) if (!s.stocks[d.id]) s.stocks[d.id] = fresh.stocks[d.id];
+  for (const id of Object.keys(s.holdings)) if (!STOCK_BY_ID[id]) delete s.holdings[id];
+  if (s.studying && !COURSE_BY_ID[s.studying.id]) s.studying = null;
+  return s;
+}

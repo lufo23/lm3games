@@ -8,7 +8,7 @@ import {
 } from '../game/data';
 import {
   activityDef, buy, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
-  jobAvailable, maxBuy, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
+  jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { deleteSave, loadGame, saveGame } from '../game/save';
@@ -56,7 +56,13 @@ interface UI {
 }
 
 export function startApp(root: HTMLElement, restored?: GameState): () => GameState {
-  let s: GameState = restored ?? loadGame() ?? newGame();
+  let s: GameState;
+  try {
+    const saved = restored ?? loadGame();
+    s = saved ? migrate(saved) : newGame();
+  } catch {
+    s = newGame();
+  }
   const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name };
   const L = () => s.settings.lang;
   const tx = (k: Key) => t(L(), k);
@@ -120,6 +126,15 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   let lastSave = 0;
 
   function frame(now: number) {
+    try {
+      step(now);
+    } catch (err) {
+      console.error(err);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     const paused = !!ui.modal || ui.settings || creating();
@@ -148,7 +163,6 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       saveGame(s);
       lastSave = now;
     }
-    requestAnimationFrame(frame);
   }
 
   // ---------- Acciones ----------

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TICKS_PER_DAY, buy, buyFurniture, clockMinutes, deposit, netWorth, newGame, sell, setExpense, setJob,
+  TICKS_PER_DAY, buy, buyFurniture, clockMinutes, deposit, migrate, netWorth, newGame, sell, setExpense, setJob,
   startActivity, startCourse, tick,
 } from '../src/game/engine';
 
@@ -159,5 +159,21 @@ describe('motor de Bull Run', () => {
       expect(st.price).toBeGreaterThan(0.4);
       expect(st.price).toBeLessThan(2000);
     }
+  });
+
+  it('carga partidas guardadas de versiones anteriores', () => {
+    const old = newGame(15) as unknown as Record<string, unknown>;
+    old.shifts = 3;
+    delete old.tutorial;
+    delete old.stats;
+    delete old.unlocked;
+    const stocks = old.stocks as Record<string, unknown>;
+    delete stocks.oro;
+    delete stocks.btz;
+    const s = migrate(old as never);
+    expect(s.tutorial).toBe(-1);
+    expect(s.stats.meals).toBe(0);
+    expect(s.stocks.oro.price).toBeGreaterThan(0);
+    for (let i = 0; i < TICKS_PER_DAY; i++) tick(s);
   });
 });
