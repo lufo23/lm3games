@@ -77,6 +77,26 @@ export interface Scheduled {
 export type FurnitureSlot = 'bed' | 'kitchen' | 'sofa' | 'desk';
 export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out' | 'hospital' | 'shower' | 'relax' | 'gym';
 
+export type PhoneFrom = 'mom' | 'friend' | 'boss' | 'bank' | 'shop';
+
+export interface PhoneOffer {
+  kind: 'furn' | 'gig' | 'job';
+  arg: string;
+  amount: number;
+  /** Último día en que se puede aceptar. */
+  until: number;
+  done?: boolean;
+}
+
+export interface PhoneMsg {
+  id: number;
+  from: PhoneFrom;
+  text: T;
+  day: number;
+  read: boolean;
+  offer?: PhoneOffer;
+}
+
 export interface Needs {
   hunger: number;
   energy: number;
@@ -164,6 +184,12 @@ export interface GameState {
   lastPayWeek: number;
   /** Sobras en el refri (llenan muy poco). */
   fridge: number;
+  /** Mensajes del celular (los más nuevos primero). */
+  phone: PhoneMsg[];
+  nextMsgId: number;
+  /** Trabajos conseguidos por recomendación de amigos. */
+  referrals: string[];
+  lastMomGift: number;
   /** Bancarrota: la partida terminó. */
   gameOver: boolean;
   /** Misión del día. */

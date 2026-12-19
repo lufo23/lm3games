@@ -1,7 +1,7 @@
 // Sonido y música hechos con código (Web Audio): no hay archivos que descargar.
 // El navegador solo deja sonar después del primer toque, por eso unlock().
 
-type Sfx = 'click' | 'coin' | 'success' | 'error' | 'good' | 'bad' | 'eat' | 'sip' | 'door' | 'achievement';
+type Sfx = 'msg' | 'click' | 'coin' | 'success' | 'error' | 'good' | 'bad' | 'eat' | 'sip' | 'door' | 'achievement';
 
 let ctx: AudioContext | null = null;
 let sfxGain: GainNode;
@@ -86,6 +86,7 @@ export function sfx(name: Sfx) {
   const t = c.currentTime + 0.01;
   const o = sfxGain;
   switch (name) {
+    case 'msg': tone(1175, t, 0.09, 'sine', 0.25, o); tone(1568, t + 0.1, 0.14, 'sine', 0.25, o); break;
     case 'click': tone(660, t, 0.05, 'triangle', 0.15, o); break;
     case 'coin': tone(988, t, 0.08, 'square', 0.12, o); tone(1319, t + 0.07, 0.25, 'square', 0.12, o); break;
     case 'success': [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.08, 0.18, 'triangle', 0.2, o)); break;

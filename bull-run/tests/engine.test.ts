@@ -74,10 +74,10 @@ describe('motor de Bull Run', () => {
     s.event = null;
     expect(setAutopilot(s, true, 'week').ok).toBe(true);
     let guard = 0;
-    while (s.autopilot && guard++ < 144 * 8) {
-      if (s.event) s.event = null, s.autopilot = true;
-      if (s.crisis) s.crisis = null, s.autopilot = true;
+    while (guard++ < 144 * 8) {
       tick(s);
+      if (s.event || s.crisis) { s.event = null; s.crisis = null; s.autopilot = true; }
+      if (!s.autopilot) break;
     }
     expect(s.autopilot).toBe(false);
     expect(weekday(s)).toBe(5); // sábado en la mañana
@@ -271,7 +271,7 @@ describe('motor de Bull Run', () => {
     s.expenses.leisure = 'outings';
     days(s, 7);
     expect(s.debt).toBeGreaterThan(0);
-    expect(s.cash).toBeLessThan(20); // solo premios de misiones
+    expect(s.cash).toBeLessThan(60); // solo premios de misiones y regalos
   });
 
   it('la bici se compra y desbloquea un mejor trabajo', () => {

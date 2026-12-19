@@ -17,6 +17,8 @@ export interface Outing {
   contacts?: number;
   wellbeing?: number;
   gig?: boolean;
+  /** Solo llega como oferta por el celular. */
+  hidden?: boolean;
 }
 
 export const OUTINGS: Outing[] = [
@@ -26,6 +28,7 @@ export const OUTINGS: Outing[] = [
   { id: 'fair', name: { es: 'Feria de emprendedores', en: 'Entrepreneurs fair' }, cost: 8, hours: 3, fun: 8, contacts: 3 },
   { id: 'party', name: { es: 'Discoteca', en: 'Night club' }, cost: 30, hours: 5, fun: 45, energy: -30, contacts: 3, wellbeing: -4 },
   { id: 'gig_flyers', name: { es: 'Cachuelo: repartir volantes', en: 'Side gig: hand out flyers' }, cost: 0, pay: 20, hours: 3, energy: -15, gig: true },
+  { id: 'gig_extra', name: { es: 'Turno extra', en: 'Extra shift' }, cost: 0, pay: 40, hours: 4, energy: -20, gig: true, hidden: true },
   { id: 'gig_moving', name: { es: 'Cachuelo: ayudar en una mudanza', en: 'Side gig: help a move' }, cost: 0, pay: 35, hours: 5, energy: -35, fun: -10, gig: true },
 ];
 export const OUTING_BY_ID = Object.fromEntries(OUTINGS.map((o) => [o.id, o])) as Record<string, Outing>;

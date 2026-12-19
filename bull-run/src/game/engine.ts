@@ -2,12 +2,12 @@
 // cobra gastos y genera noticias. No sabe nada de la pantalla.
 
 import {
-  HOME_BY_ID, COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, COFFEE_PER_DAY, COFFEE_PRICE, FIRST_WEEKDAY, GROUPS, MEAL_PRICE, SLEEP_FROM, SLEEP_UNTIL, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
+  FURNITURE_SLOTS, JOBS, HOME_BY_ID, COURSE_BY_ID, DECO, DECO_FUN_BONUS, EVENTS, EXPENSES, FURNITURE, COFFEE_PER_DAY, COFFEE_PRICE, FIRST_WEEKDAY, GROUPS, MEAL_PRICE, SLEEP_FROM, SLEEP_UNTIL, EXPENSE_CATS, JOB_BY_ID, LESSONS, NEWS_BAD, NEWS_GOOD,
   RUMORS_DOWN, RUMORS_UP, SECTORS, SECTOR_NEWS, STAGES, STOCKS, STOCK_BY_ID,
 } from './data';
 import { EVENTS as LIFE_EVENTS, EVENT_BY_ID } from './events';
 import { MISSIONS, MISSION_BY_ID, OUTINGS_PER_DAY, OUTING_BY_ID, freshToday, isWeekend } from './weekend';
-import type { ActivityKind, AssetGroup, ExpenseCat, StockDef, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
+import type { PhoneFrom, PhoneOffer, ActivityKind, AssetGroup, ExpenseCat, StockDef, FurnitureSlot, GameState, Lang, NewsItem, Notice, SectorId, T, Tone } from './types';
 
 /** 1 tick = 10 minutos del juego. */
 export const TICKS_PER_DAY = 144;
@@ -83,6 +83,10 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     autoUntil: 0,
     lastPayWeek: -1,
     fridge: 3,
+    phone: [],
+    nextMsgId: 1,
+    referrals: [],
+    lastMomGift: -99,
     gameOver: false,
     mission: { id: 'mini120', done: false },
     today: freshToday(),
@@ -228,7 +232,7 @@ function checkUnlocks(s: GameState) {
 export function jobAvailable(s: GameState, id: string): boolean {
   const j = JOB_BY_ID[id];
   if (!j || j.soon) return false;
-  if (j.needCourse && !s.courses.includes(j.needCourse) && !(j.altContacts && s.contacts >= j.altContacts)) return false;
+  if (j.needCourse && !s.courses.includes(j.needCourse) && !(j.altContacts && s.contacts >= j.altContacts) && !s.referrals?.includes(id)) return false;
   if (j.needItem && !s.owned.includes(j.needItem)) return false;
   if (j.needTransport && s.expenses.transport === 'foot') return false;
   return true;
@@ -383,6 +387,8 @@ function endOfDay(s: GameState) {
   const held = Object.keys(s.holdings);
   if (!s.event && !s.crisis && held.length && rand(s) < 0.12) startCrisis(s, pick(s, held));
   if (s.event || s.crisis || day >= s.autoUntil) s.autopilot = false;
+  // Mensajes y ofertas al celular.
+  dailyPhone(s, day);
   // Misión nueva para el día que empieza.
   const pool = MISSIONS.filter((m) => !!m.weekend === isWeekend(day) && (!m.when || m.when(s)) && m.id !== s.mission?.id);
   s.mission = pool.length ? { id: pick(s, pool).id, done: false } : null;
@@ -458,6 +464,7 @@ function endOfWeek(s: GameState) {
   }
   settleCash(s);
 
+  if (s.debt > 300) sendMsg(s, 'bank', { es: `Banco: tu deuda es de $${Math.round(s.debt)}. Recuerda que crece 1% cada semana. Si pasa de $${BANKRUPT_DEBT}, quiebras.`, en: `Bank: your debt is $${Math.round(s.debt)}. It grows 1% a week. Over $${BANKRUPT_DEBT}, you go bankrupt.` });
   if (s.debt > BANKRUPT_DEBT / 2) {
     addNews(s, 'life', 'bad', { es: `¡Cuidado! Debes $${Math.round(s.debt)}. Si pasas de $${BANKRUPT_DEBT}, pierdes.`, en: `Careful! You owe $${Math.round(s.debt)}. Over $${BANKRUPT_DEBT}, you lose.` });
   }
@@ -945,6 +952,88 @@ export function canStartWork(s: GameState): Result {
   if (s.needs.energy < 20) return { ok: false, reason: { es: 'Estás muy cansado para trabajar. Duerme o toma un café.', en: 'Too tired to work. Sleep or have a coffee.' } };
   if (s.needs.hunger < 10) return { ok: false, reason: { es: 'Tienes demasiada hambre para trabajar.', en: 'Too hungry to work.' } };
   if (s.shiftDay === Math.floor(s.day)) return { ok: false, reason: { es: 'Ya trabajaste hoy. Vuelve mañana.', en: 'You already worked today. Come back tomorrow.' } };
+  return ok;
+}
+
+// ---------- Celular: mensajes y ofertas ----------
+
+export function sendMsg(s: GameState, from: PhoneFrom, text: T, offer?: PhoneOffer) {
+  s.phone.unshift({ id: s.nextMsgId++, from, text, day: Math.floor(s.day), read: false, offer });
+  if (s.phone.length > 40) s.phone.length = 40;
+}
+
+export function unreadMsgs(s: GameState): number {
+  return s.phone.filter((m) => !m.read).length;
+}
+
+function dailyPhone(s: GameState, day: number) {
+  if (day < 1) return;
+  const wd = weekdayOf(day);
+  const gens: (() => void)[] = [];
+  gens.push(() => sendMsg(s, 'mom', pick(s, [
+    { es: '¿Estás comiendo bien? Cuídate mucho 💛', en: 'Are you eating well? Take care 💛' },
+    { es: '¿Cuándo vienes a visitarnos? Te extrañamos 🥘', en: 'When are you visiting? We miss you 🥘' },
+    { es: 'No te olvides de dormir temprano, ¿eh? 😴', en: "Don't forget to sleep early, okay? 😴" },
+  ])));
+  if (day - s.lastMomGift >= 14) gens.push(() => {
+    s.lastMomGift = day;
+    s.cash += 20;
+    sendMsg(s, 'mom', { es: 'Te mandé $20 para tu comida. ¡No lo gastes en tonterías! 💵 (+$20)', en: "I sent you $20 for food. Don't waste it! 💵 (+$20)" });
+  });
+  if (wd === 3 || wd === 4) gens.push(() => sendMsg(s, 'friend', pick(s, [
+    { es: '¿Salimos este finde? Fútbol o cine, tú dices ⚽🎬', en: 'Going out this weekend? Football or movies, your call ⚽🎬' },
+    { es: 'Habrá feria de emprendedores el sábado, ¡vamos! Puedes hacer contactos 🤝', en: "There's an entrepreneurs fair on Saturday, let's go! Good for contacts 🤝" },
+  ])));
+  if (s.courses.includes('finance')) gens.push(() => {
+    const d = pick(s, STOCKS.filter((x) => groupOpen(s, groupOf(x))));
+    const truth = rand(s) < rumorTruthChance(s);
+    if (truth) pushImpact(s, d.id, 0.12, TICKS_PER_DAY * 2);
+    sendMsg(s, 'friend', { es: `Oye, dicen que ${d.name.es} va a subir fuerte estos días 👀 No sé si es verdad…`, en: `Hey, they say ${d.name.en} will rise a lot these days 👀 Not sure if it's true…` });
+  });
+  if (wd < 5 && s.shifts >= 3) gens.push(() => sendMsg(s, 'boss',
+    { es: '¿Puedes cubrir un turno extra hoy? Son 4 horas y te pago $40 al toque.', en: 'Can you cover an extra shift today? 4 hours, $40 cash.' },
+    { kind: 'gig', arg: 'gig_extra', amount: 40, until: day }));
+  const slots = FURNITURE_SLOTS.filter((sl) => FURNITURE[sl].levels[s.furniture[sl] + 1]);
+  if (slots.length) gens.push(() => {
+    const sl = pick(s, slots);
+    const lvl = FURNITURE[sl].levels[s.furniture[sl] + 1];
+    const price = Math.round(lvl.price * 0.7);
+    sendMsg(s, 'shop', { es: `¡Oferta! ${lvl.name.es} con 30% de descuento: $${price} (antes $${lvl.price}). Solo por 2 días.`, en: `Sale! ${lvl.name.en} 30% off: $${price} (was $${lvl.price}). 2 days only.` },
+      { kind: 'furn', arg: sl, amount: price, until: day + 1 });
+  });
+  const better = JOBS.find((j) => !j.soon && !jobAvailable(s, j.id) && j.pay > JOB_BY_ID[s.jobId].pay && (!j.needItem || s.owned.includes(j.needItem)) && (!j.needTransport || s.expenses.transport !== 'foot'));
+  if (better && s.contacts >= 4) gens.push(() => sendMsg(s, 'friend',
+    { es: `¡Te recomendé para ${better.name.es}! Pagan $${better.pay} por semana y no te piden el curso. ¿Te animas?`, en: `I recommended you for ${better.name.en}! It pays $${better.pay} a week, no course needed. Interested?` },
+    { kind: 'job', arg: better.id, amount: better.pay, until: day + 2 }));
+  if (rand(s) < 0.55) pick(s, gens)();
+}
+
+export function acceptOffer(s: GameState, msgId: number): Result {
+  const m = s.phone.find((x) => x.id === msgId);
+  const o = m?.offer;
+  if (!m || !o || o.done) return ok;
+  if (Math.floor(s.day) > o.until) return { ok: false, reason: { es: 'La oferta ya venció.', en: 'The offer expired.' } };
+  if (o.kind === 'furn') {
+    const sl = o.arg as FurnitureSlot;
+    if (!FURNITURE[sl].levels[s.furniture[sl] + 1]) return { ok: false, reason: { es: 'Ya tienes ese mueble.', en: 'You already have it.' } };
+    if (s.cash < o.amount) return { ok: false, reason: NO_CASH };
+    s.cash -= o.amount;
+    s.furniture[sl]++;
+  } else if (o.kind === 'gig') {
+    if (s.activity && s.activity.kind !== 'pc') return { ok: false, reason: { es: 'Ya estás haciendo algo.', en: 'You are busy.' } };
+    if (isNight(s)) return { ok: false, reason: { es: 'Ya es muy tarde para eso.', en: "It's too late for that." } };
+    if (s.needs.energy < 25) return { ok: false, reason: { es: 'Estás muy cansado.', en: 'Too tired.' } };
+    s.activity = null;
+    s.outing = o.arg;
+    const d = activityDef(s, 'out');
+    s.activity = { kind: 'out', ticksLeft: d.ticks, total: d.ticks };
+  } else if (o.kind === 'job') {
+    if (!s.referrals.includes(o.arg)) s.referrals.push(o.arg);
+    const r = setJob(s, o.arg);
+    if (!r.ok) return r;
+    addNews(s, 'life', 'good', { es: `¡Nuevo trabajo gracias a tus contactos: ${JOB_BY_ID[o.arg].name.es}!`, en: `New job thanks to your contacts: ${JOB_BY_ID[o.arg].name.en}!` });
+  }
+  o.done = true;
   return ok;
 }
 

@@ -7,7 +7,7 @@ import {
   PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
 } from '../game/data';
 import {
-  activityDef, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
+  activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
   stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
@@ -63,6 +63,7 @@ interface UI {
   menu: ObjId | null;
   nameDraft: string;
   game: MiniGame | null;
+  phone: boolean;
 }
 
 export function startApp(root: HTMLElement, restored?: GameState): () => GameState {
@@ -73,12 +74,12 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null };
+  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
   addEventListener('keydown', () => unlock(), { capture: true });
-  let prevShifts = s.shifts, prevMissions = s.stats.missions;
+  let prevShifts = s.shifts, prevMissions = s.stats.missions, prevMsgs = s.nextMsgId;
   const L = () => s.settings.lang;
   const tx = (k: Key) => t(L(), k);
   const m = (n: number, d?: number) => money(n, L(), d);
@@ -152,7 +153,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const paused = s.gameOver || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen();
+    const paused = s.gameOver || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone;
     const sp = s.settings.speed;
     if (!paused && sp > 0) {
       const a = s.activity;
@@ -171,6 +172,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     }
     if (s.shifts > prevShifts) sfx('coin');
     if (s.stats.missions > prevMissions) sfx('success');
+    if (s.nextMsgId > prevMsgs) sfx('msg');
+    prevMsgs = s.nextMsgId;
     prevShifts = s.shifts;
     prevMissions = s.stats.missions;
     if (ui.game && miniTick(ui.game, now)) render();
@@ -236,6 +239,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'furn': return run(buyFurniture(s, arg as FurnitureSlot));
       case 'deco': return run(buyDeco(s, arg));
       case 'move': return run(moveHome(s, arg));
+      case 'phone': ui.phone = !ui.phone; ui.menu = null; if (!ui.phone) s.phone.forEach((x) => (x.read = true)); break;
+      case 'offer': { const r = acceptOffer(s, n); if (r.ok) { sfx('coin'); if (s.activity?.kind === 'out') { ui.phone = false; s.phone.forEach((x) => (x.read = true)); } } return run(r); }
       case 'expense': {
         const [cat, id] = arg.split(':');
         return run(setExpense(s, cat as ExpenseCat, id));
@@ -334,7 +339,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function render() {
     const html = `<div class="hudlayer">${creating() ? creator() : hud() + tutorialCard() + actionArea() + (pcOpen() ? pc() : '')}${ticker()}${overlays()}</div>`;
     morphdom(layer, html);
-    joyEl.style.visibility = creating() || pcOpen() || ui.menu || ui.game || s.event || s.crisis || s.autopilot || (s.activity && s.activity.kind !== 'pc') ? 'hidden' : '';
+    joyEl.style.visibility = creating() || pcOpen() || ui.phone || ui.menu || ui.game || s.event || s.crisis || s.autopilot || (s.activity && s.activity.kind !== 'pc') ? 'hidden' : '';
   }
 
   const TUTORIAL_DONE: ((s: GameState) => boolean)[] = [
@@ -389,6 +394,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         <div class="clock"><b>${clock()}</b><span>${esc(WEEKDAYS[weekday(s)][L()])} · ${tx('day')} ${day}</span></div>
         <div class="controls">
           ${speeds.map((sp) => `<button class="spd ${s.settings.speed === sp ? 'on' : ''}" data-act="speed" data-arg="${sp}" aria-label="${sp === 0 ? tx('pause') : 'x' + sp}">${sp === 0 ? '❚❚' : 'x' + sp}</button>`).join('')}
+          <button class="gear phonebtn" data-act="phone" aria-label="${es() ? 'Celular' : 'Phone'}">📱${unreadMsgs(s) ? `<i>${unreadMsgs(s)}</i>` : ''}</button>
           <button class="gear" data-act="settings" aria-label="${tx('settings')}">⚙</button>
         </div>
       </div>
@@ -489,7 +495,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     };
     return `<div class="menu scroll"><div class="row between"><b>${es() ? 'Fin de semana' : 'Weekend'}</b><button class="x" data-act="closeMenu" aria-label="${tx('close')}">×</button></div>
       <span class="eyebrow">${es() ? 'Salidas' : 'Outings'}</span>${OUTINGS.filter((o) => !o.gig).map(row).join('')}
-      <span class="eyebrow">${es() ? 'Cachuelos (pagan al toque)' : 'Side gigs (pay right away)'}</span>${OUTINGS.filter((o) => o.gig).map(row).join('')}</div>`;
+      <span class="eyebrow">${es() ? 'Cachuelos (pagan al toque)' : 'Side gigs (pay right away)'}</span>${OUTINGS.filter((o) => o.gig && !o.hidden).map(row).join('')}</div>`;
   }
 
   function pc() {
@@ -883,6 +889,30 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return `<footer class="ticker"><div class="track">${items}<b>•</b>${items}</div></footer>`;
   }
 
+  function phoneView() {
+    const WHO: Record<string, [string, string, string]> = {
+      mom: ['👩', 'Mamá', 'Mom'], friend: ['🧑', 'Diego (amigo)', 'Diego (friend)'], boss: ['👔', 'Tu jefe', 'Your boss'],
+      bank: ['🏦', 'Banco', 'Bank'], shop: ['🛋️', 'Tienda de muebles', 'Furniture store'],
+    };
+    const today = Math.floor(s.day);
+    const list = s.phone.length ? s.phone.map((msg) => {
+      const w = WHO[msg.from];
+      const o = msg.offer;
+      let offer = '';
+      if (o) {
+        const expired = today > o.until;
+        const label = o.kind === 'furn' ? (es() ? `Comprar ($${o.amount})` : `Buy ($${o.amount})`) : o.kind === 'gig' ? (es() ? 'Aceptar turno' : 'Take the shift') : (es() ? 'Aceptar trabajo' : 'Take the job');
+        offer = o.done ? `<span class="pill">${es() ? 'Aceptado' : 'Accepted'}</span>` : expired ? `<span class="muted small">${es() ? 'Venció' : 'Expired'}</span>`
+          : `<button class="btn sm" data-act="offer" data-n="${msg.id}">${label}</button><span class="muted small">${o.until === today ? (es() ? 'Solo hoy' : 'Today only') : (es() ? `Hasta el día ${o.until + 1}` : `Until day ${o.until + 1}`)}</span>`;
+      }
+      return `<li class="${msg.read ? '' : 'new'}"><span class="ava">${w[0]}</span><div><div class="row between"><b>${w[es() ? 1 : 2]}</b><span class="muted small">${tx('day')} ${msg.day + 1}</span></div>
+        <p>${esc(msg.text[L()])}</p>${offer ? `<div class="btns">${offer}</div>` : ''}</div></li>`;
+    }).join('') : `<li class="muted">${es() ? 'No tienes mensajes todavía.' : 'No messages yet.'}</li>`;
+    return `<div class="overlay" data-act="phone"><div class="phone" role="dialog" aria-modal="true" data-act="noop">
+      <div class="phonetop"><span>${clock()}</span><b>${es() ? 'Mensajes' : 'Messages'}</b><button class="x" data-act="phone" aria-label="${tx('close')}">×</button></div>
+      <ul class="msgs">${list}</ul></div></div>`;
+  }
+
   function overlays() {
     let out = '';
     if (s.gameOver) {
@@ -900,6 +930,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       </div></div>`;
     }
     if (ui.game) return out + gameView(ui.game, L(), shiftPay(s));
+    if (ui.phone && !ui.modal) out += phoneView();
     const cr = crisisText(s);
     if (cr && !ui.modal && !creating()) {
       const st = s.stocks[s.crisis!.id];

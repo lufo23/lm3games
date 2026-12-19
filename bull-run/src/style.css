@@ -275,3 +275,16 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin:
 .mgask .lanes { display: flex; justify-content: space-around; font-size: 34px; margin-bottom: 4px; }
 .mgchart { width: 100%; height: 90px; background: #0b0f14; border-radius: 8px; }
 .autos { display: flex; gap: 6px; }
+
+/* v1.0: celular */
+.phonebtn { position: relative; }
+.phonebtn i { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--red); color: #fff; font-size: 10px; font-style: normal; font-weight: 800; line-height: 16px; }
+.phone { width: min(360px, 100%); max-height: min(640px, 90vh); display: flex; flex-direction: column; background: #0f172a; border: 8px solid #111; border-radius: 28px; overflow: hidden; box-shadow: 0 20px 60px rgb(0 0 0 / 0.6); }
+.phonetop { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #1e293b; }
+.msgs { list-style: none; margin: 0; padding: 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.msgs li { display: flex; gap: 8px; background: var(--panel2); border-radius: 12px; padding: 8px 10px; }
+.msgs li.new { border: 1px solid var(--accent); }
+.msgs li > div { flex: 1; min-width: 0; }
+.msgs li p { margin: 4px 0; }
+.msgs .ava { font-size: 24px; }
+.msgs .btns { align-items: center; }
