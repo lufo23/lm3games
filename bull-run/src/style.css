@@ -216,3 +216,24 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin:
 .lock { font-size: 11.5px; font-weight: 700; color: var(--gold); border: 1px solid var(--gold); border-radius: 999px; padding: 2px 10px; }
 .mbtn.off { opacity: 0.55; }
 .tut.inpc { top: auto; bottom: 40px; }
+
+/* v0.4: próximo desbloqueo, decisiones y minijuegos */
+.next { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+.card.next { margin-top: 0; }
+.next p { margin: 4px 0; }
+.modal.event { border-color: var(--accent); }
+.evopts { display: flex; flex-direction: column; gap: 8px; }
+.modal.minigame { border-color: var(--gold); width: min(460px, 100%); }
+.mgtop { display: flex; justify-content: space-between; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mgask { text-align: center; font-size: 18px; padding: 12px; border-radius: 10px; background: var(--panel2); transition: background 0.15s; }
+.mgask.ok { background: rgb(34 197 94 / 0.25); }
+.mgask.bad { background: rgb(240 82 82 / 0.25); }
+.mgask b { font-size: 24px; color: var(--gold); }
+.houses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.house { position: relative; height: 64px; margin-top: 18px; border: 0; border-radius: 0 0 8px 8px; background: #f2c38b; color: #3a2414; font-weight: 800; font-size: 17px; }
+.house::before { content: ''; position: absolute; left: -6px; right: -6px; top: -18px; height: 20px; background: #d9534f; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.house:nth-child(3n+2) { background: #a7d8f0; }
+.house:nth-child(3n) { background: #c9e8a6; }
+.house:active { transform: scale(0.95); }
+.coins { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.btn.coin { font-size: 18px; padding: 14px 0; }

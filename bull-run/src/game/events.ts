@@ -1,0 +1,107 @@
+// Decisiones de la vida real: aparecen de vez en cuando y el jugador elige.
+import { JOB_BY_ID } from './data';
+import type { GameState, T } from './types';
+
+export interface EventOption {
+  label: T;
+  /** Lo que pasa al elegir. Devuelve el texto del resultado. */
+  run: (s: GameState, rnd: number) => T;
+  /** Dinero que necesitas para elegirla. */
+  cost?: number;
+}
+
+export interface LifeEvent {
+  id: string;
+  title: T;
+  text: T;
+  once?: boolean;
+  when?: (s: GameState) => boolean;
+  options: EventOption[];
+}
+
+const add = (s: GameState, k: 'hunger' | 'energy' | 'fun', v: number) => {
+  s.needs[k] = Math.max(0, Math.min(100, s.needs[k] + v));
+};
+
+export const EVENTS: LifeEvent[] = [
+  {
+    id: 'party',
+    title: { es: 'Fiesta', en: 'Party' },
+    text: { es: 'Un amigo del barrio te invita a su cumpleaños esta noche. Llevar algo cuesta $20.', en: 'A friend from the block invites you to his birthday tonight. Bringing something costs $20.' },
+    options: [
+      { label: { es: 'Ir ($20)', en: 'Go ($20)' }, cost: 20, run: (s) => { s.cash -= 20; add(s, 'fun', 25); add(s, 'energy', -15); s.contacts += 2; return { es: 'La pasaste genial y conociste gente nueva: +2 contactos, +ánimo, -energía.', en: 'Great time and you met new people: +2 contacts, +mood, -energy.' }; } },
+      { label: { es: 'Quedarme en casa', en: 'Stay home' }, run: (s) => { add(s, 'fun', -5); return { es: 'Te quedaste en casa. Ahorraste, pero te aburriste un poco.', en: 'You stayed home. You saved money but got a bit bored.' }; } },
+    ],
+  },
+  {
+    id: 'overtime',
+    title: { es: 'Horas extra', en: 'Overtime' },
+    text: { es: 'Tu jefe te pide quedarte unas horas extra mañana. Pagan bien, pero cansa.', en: 'Your boss asks you to stay a few extra hours tomorrow. Good pay, but tiring.' },
+    when: (s) => s.shifts >= 2,
+    options: [
+      { label: { es: 'Aceptar', en: 'Accept' }, run: (s) => { const pay = Math.round((JOB_BY_ID[s.jobId].pay / 5) * 0.6); s.pendingPay += pay; add(s, 'energy', -20); s.contacts += 1; return { es: `Tu jefe quedó contento: +$${pay} al sueldo del viernes, +1 contacto, -energía.`, en: `Your boss is happy: +$${pay} on Friday's pay, +1 contact, -energy.` }; } },
+      { label: { es: 'Decir que no', en: 'Say no' }, run: () => ({ es: 'Descansaste. Tu jefe no dijo nada… esta vez.', en: 'You rested. Your boss said nothing… this time.' }) },
+    ],
+  },
+  {
+    id: 'cousin',
+    title: { es: 'Préstamo a tu primo', en: 'Loan to your cousin' },
+    text: { es: 'Tu primo te pide $50 prestados. Dice que te devuelve $60 la próxima semana.', en: 'Your cousin asks to borrow $50. He says he will pay back $60 next week.' },
+    options: [
+      { label: { es: 'Prestarle ($50)', en: 'Lend ($50)' }, cost: 50, run: (s, r) => { s.cash -= 50; s.loans.push({ day: Math.floor(s.day) + 7, amount: 60, repay: r < 0.6 }); s.contacts += 1; return { es: 'Le prestaste. Ojalá cumpla… Prestar a familia siempre es un riesgo.', en: 'You lent it. Hopefully he pays… Lending to family is always a risk.' }; } },
+      { label: { es: 'No prestarle', en: "Don't lend" }, run: (s) => { s.contacts = Math.max(0, s.contacts - 1); return { es: 'Tu primo se molestó un poco: -1 contacto.', en: 'Your cousin got a bit upset: -1 contact.' }; } },
+    ],
+  },
+  {
+    id: 'pyramid',
+    title: { es: 'Negocio "seguro"', en: '"Safe" business' },
+    text: { es: 'Un conocido te ofrece duplicar tu dinero en 2 semanas con una "inversión segura". Solo tienes que poner $100 y traer amigos.', en: 'An acquaintance offers to double your money in 2 weeks with a "safe investment". Just put in $100 and bring friends.' },
+    once: true,
+    when: (s) => s.cash >= 100,
+    options: [
+      { label: { es: 'Entrar ($100)', en: 'Join ($100)' }, cost: 100, run: (s, r) => { s.cash -= 100; if (r < 0.15) { s.cash += 200; return { es: 'Tuviste suerte y te pagaron $200… pero era una estafa piramidal. La mayoría perdió todo.', en: 'You got lucky and got $200… but it was a pyramid scheme. Most people lost everything.' }; } return { es: 'Era una estafa piramidal. Perdiste $100. Si promete ganancias seguras y rápidas, desconfía.', en: 'It was a pyramid scheme. You lost $100. If it promises safe, fast gains, be suspicious.' }; } },
+      { label: { es: 'No, gracias', en: 'No, thanks' }, run: () => ({ es: 'Bien hecho. Semanas después, todos los que entraron perdieron su dinero.', en: 'Good call. Weeks later, everyone who joined lost their money.' }) },
+    ],
+  },
+  {
+    id: 'networking',
+    title: { es: 'Evento de emprendedores', en: 'Entrepreneur meetup' },
+    text: { es: 'Hay una charla de emprendedores en la ciudad. La entrada cuesta $30.', en: "There's an entrepreneur meetup in the city. Entry costs $30." },
+    options: [
+      { label: { es: 'Ir ($30)', en: 'Go ($30)' }, cost: 30, run: (s) => { s.cash -= 30; s.contacts += 4; add(s, 'energy', -10); return { es: 'Repartiste tu número a todos: +4 contactos.', en: 'You handed your number to everyone: +4 contacts.' }; } },
+      { label: { es: 'No ir', en: "Don't go" }, run: () => ({ es: 'Será la próxima.', en: 'Maybe next time.' }) },
+    ],
+  },
+  {
+    id: 'bike',
+    title: { es: 'Bici de segunda', en: 'Used bike' },
+    text: { es: 'Tu vecino vende su bicicleta usada a $80 (nueva cuesta $150).', en: 'Your neighbor sells his used bike for $80 (new costs $150).' },
+    once: true,
+    when: (s) => !s.owned.includes('bike'),
+    options: [
+      { label: { es: 'Comprarla ($80)', en: 'Buy it ($80)' }, cost: 80, run: (s) => { s.cash -= 80; s.owned.push('bike'); return { es: '¡Ya tienes bici! Elige "Bicicleta" en Gastos y cambia a Repartidor en bici en Trabajo.', en: 'You have a bike! Pick "Bicycle" in Expenses and switch to Bike courier in Work.' }; } },
+      { label: { es: 'No', en: 'No' }, run: () => ({ es: 'Alguien más la compró al día siguiente.', en: 'Someone else bought it the next day.' }) },
+    ],
+  },
+  {
+    id: 'phone',
+    title: { es: 'Celular roto', en: 'Broken phone' },
+    text: { es: 'Se te cayó el celular y se rajó la pantalla. Repararlo cuesta $40.', en: 'You dropped your phone and cracked the screen. Fixing it costs $40.' },
+    options: [
+      { label: { es: 'Repararlo ($40)', en: 'Fix it ($40)' }, cost: 40, run: (s) => { s.cash -= 40; return { es: 'Quedó como nuevo.', en: 'Good as new.' }; } },
+      { label: { es: 'Seguir así', en: 'Live with it' }, run: (s) => { add(s, 'fun', -15); return { es: 'Cada vez que lo miras te da cólera: -ánimo.', en: 'Every time you look at it you get annoyed: -mood.' }; } },
+    ],
+  },
+  {
+    id: 'mentor',
+    title: { es: 'Un mentor', en: 'A mentor' },
+    text: { es: 'Un inversionista que conociste te ofrece un café para darte consejos. Tú invitas ($15).', en: 'An investor you met offers to give you advice over coffee. You pay ($15).' },
+    when: (s) => s.contacts >= 5,
+    options: [
+      { label: { es: 'Ir ($15)', en: 'Go ($15)' }, cost: 15, run: (s) => { s.cash -= 15; s.contacts += 2; if (s.studying) s.studying.progress += 3; return { es: 'Aprendiste mucho: +2 contactos y +3 horas de estudio si estás en un curso.', en: 'You learned a lot: +2 contacts and +3 study hours if enrolled.' }; } },
+      { label: { es: 'No tengo tiempo', en: 'No time' }, run: () => ({ es: 'Te quedas con la duda.', en: 'You will never know.' }) },
+    ],
+  },
+];
+
+export const EVENT_BY_ID: Record<string, LifeEvent> = Object.fromEntries(EVENTS.map((e) => [e.id, e]));

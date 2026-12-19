@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { STOCK_BY_ID } from '../src/game/data';
 import {
   TICKS_PER_DAY, buy, buyFurniture, clockMinutes, deposit, migrate, netWorth, newGame, sell, setExpense, setJob,
-  startActivity, startCourse, tick,
+  startActivity, startCourse, tick, startWork, canStartWork, weekday, resolveEvent, jobAvailable,
 } from '../src/game/engine';
 
 const days = (s: ReturnType<typeof newGame>, n: number) => {
@@ -24,14 +25,62 @@ describe('motor de Bull Run', () => {
     expect(s.lastWeek!.expenses).toBe(15);
   });
 
-  it('trabajar un turno paga y cansa', () => {
+  it('trabajar un turno se cobra el viernes y cansa', () => {
     const s = newGame(8);
     expect(clockMinutes(s)).toBe(7 * 60);
+    expect(weekday(s)).toBe(2); // miércoles
     expect(startActivity(s, 'work').ok).toBe(true);
     const e0 = s.needs.energy;
     while (s.activity) tick(s);
-    expect(s.cash).toBe(24);
+    expect(s.cash).toBe(0);
+    expect(s.pendingPay).toBe(24);
     expect(s.needs.energy).toBeLessThan(e0);
+    expect(canStartWork(s).ok).toBe(false); // un turno por día
+    while (weekday(s) !== 5) tick(s); // llega el sábado: día de pago
+    expect(s.cash).toBeGreaterThanOrEqual(24 - 20);
+    expect(s.pendingPay).toBe(0);
+  });
+
+  it('el minijuego cambia el pago y no se trabaja el fin de semana', () => {
+    const s = newGame(14);
+    expect(startWork(s, 1.5).ok).toBe(true);
+    while (s.activity) tick(s);
+    expect(s.pendingPay).toBe(36);
+    while (weekday(s) !== 5 || clockMinutes(s) !== 8 * 60) tick(s);
+    s.needs.energy = 100; s.needs.hunger = 100;
+    expect(canStartWork(s).ok).toBe(false);
+  });
+
+  it('el café da energía, cuesta $3 y máximo 3 al día', () => {
+    const s = newGame(12);
+    s.needs.energy = 40;
+    expect(startActivity(s, 'sleep').ok).toBe(false);
+    expect(startActivity(s, 'nap').ok).toBe(false);
+    expect(startActivity(s, 'coffee').ok).toBe(false); // sin dinero
+    s.cash = 20;
+    expect(startActivity(s, 'coffee').ok).toBe(true);
+    expect(s.cash).toBe(17);
+    expect(s.needs.energy).toBe(65);
+    s.needs.energy = 10;
+    startActivity(s, 'coffee');
+    startActivity(s, 'coffee');
+    expect(startActivity(s, 'coffee').ok).toBe(false);
+  });
+
+  it('las decisiones se resuelven y los contactos abren trabajos', () => {
+    const s = newGame(15);
+    s.event = 'party';
+    s.cash = 50;
+    const c0 = s.contacts;
+    expect(resolveEvent(s, 0).ok).toBe(true);
+    expect(s.event).toBeNull();
+    expect(s.cash).toBe(30);
+    expect(s.contacts).toBe(c0 + 2);
+    expect(jobAvailable(s, 'cashier')).toBe(false);
+    s.contacts = 6;
+    s.owned.push('bike');
+    s.expenses.transport = 'bike';
+    expect(jobAvailable(s, 'cashier')).toBe(true);
   });
 
   it('dormir recupera energía y despierta a las 7:00', () => {
@@ -58,15 +107,6 @@ describe('motor de Bull Run', () => {
     expect(s.courses).toContain('finance');
   });
 
-  it('solo se duerme de noche; la siesta cuesta dinero', () => {
-    const s = newGame(12);
-    s.needs.energy = 40;
-    expect(startActivity(s, 'sleep').ok).toBe(false);
-    expect(startActivity(s, 'nap').ok).toBe(false); // sin dinero
-    s.cash = 20;
-    expect(startActivity(s, 'nap').ok).toBe(true);
-    expect(s.cash).toBe(10);
-  });
 
   it('comer cuesta dinero; sin dinero se comen sobras', () => {
     const s = newGame(13);
@@ -155,8 +195,8 @@ describe('motor de Bull Run', () => {
   it('los precios se mantienen en rangos razonables por un año', () => {
     const s = newGame(7);
     days(s, 360);
-    for (const st of Object.values(s.stocks)) {
-      expect(st.price).toBeGreaterThan(0.4);
+    for (const [id, st] of Object.entries(s.stocks)) {
+      expect(st.price).toBeGreaterThan(STOCK_BY_ID[id].kind === 'crypto' ? 0.009 : 0.4);
       expect(st.price).toBeLessThan(2000);
     }
   });

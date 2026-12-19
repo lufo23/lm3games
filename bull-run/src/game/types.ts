@@ -75,7 +75,7 @@ export interface Scheduled {
 }
 
 export type FurnitureSlot = 'bed' | 'kitchen' | 'sofa' | 'desk';
-export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc';
+export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee';
 
 export interface Needs {
   hunger: number;
@@ -141,6 +141,19 @@ export interface GameState {
   tutorial: number;
   stats: { meals: number; sleeps: number; pcUses: number; moved: boolean };
   unlocked: AssetGroup[];
+  /** Sueldo ganado en la semana que se cobra el viernes. */
+  pendingPay: number;
+  /** Multiplicador del turno actual (según el minijuego). */
+  workMult: number;
+  coffeeToday: number;
+  /** Día en que ya se trabajó (un turno por día). */
+  shiftDay: number;
+  /** Decisión de vida esperando respuesta. */
+  event: string | null;
+  /** Préstamos a amigos: cuándo y cuánto devuelven (si devuelven). */
+  loans: { day: number; amount: number; repay: boolean }[];
+  /** Eventos ya vistos (algunos ocurren una sola vez). */
+  seenEvents: string[];
   expenses: Record<ExpenseCat, string>;
   owned: string[];
   wellbeing: number;

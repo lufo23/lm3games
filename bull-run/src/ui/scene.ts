@@ -39,7 +39,7 @@ const DECO_TILES: Record<string, [number, number] | null> = {
 
 /** Qué mueble se usa para cada actividad. */
 export const ACTIVITY_OBJ: Record<ActivityKind, ObjId> = {
-  sleep: 'bed', nap: 'bed', eat: 'kitchen', tv: 'sofa', work: 'door', study: 'desk', pc: 'desk',
+  sleep: 'bed', nap: 'bed', eat: 'kitchen', tv: 'sofa', work: 'door', study: 'desk', pc: 'desk', coffee: 'kitchen',
 };
 
 export interface SceneApi {

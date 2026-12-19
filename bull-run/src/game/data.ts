@@ -105,17 +105,21 @@ export interface JobDef {
   name: T;
   pay: number;
   needCourse?: string;
+  /** Con estos contactos, un amigo te recomienda aunque no tengas el curso. */
+  altContacts?: number;
+  /** Tipo de minijuego del trabajo. */
+  game?: 'delivery' | 'cashier';
   needItem?: string;
   needTransport?: boolean;
   soon?: boolean;
 }
 
 export const JOBS: JobDef[] = [
-  { id: 'courier_foot', name: { es: 'Repartidor a pie', en: 'Delivery on foot' }, pay: 120 },
-  { id: 'courier_bike', name: { es: 'Repartidor en bici', en: 'Bike courier' }, pay: 180, needItem: 'bike' },
-  { id: 'cashier', name: { es: 'Cajero', en: 'Cashier' }, pay: 250, needCourse: 'customer', needTransport: true },
-  { id: 'assistant', name: { es: 'Asistente administrativo', en: 'Office assistant' }, pay: 450, needCourse: 'technical', needTransport: true },
-  { id: 'analyst', name: { es: 'Analista', en: 'Analyst' }, pay: 900, needCourse: 'university', needTransport: true },
+  { id: 'courier_foot', name: { es: 'Repartidor a pie', en: 'Delivery on foot' }, pay: 120, game: 'delivery' },
+  { id: 'courier_bike', name: { es: 'Repartidor en bici', en: 'Bike courier' }, pay: 180, needItem: 'bike', game: 'delivery' },
+  { id: 'cashier', name: { es: 'Cajero', en: 'Cashier' }, pay: 250, needCourse: 'customer', altContacts: 6, needTransport: true, game: 'cashier' },
+  { id: 'assistant', name: { es: 'Asistente administrativo', en: 'Office assistant' }, pay: 450, needCourse: 'technical', altContacts: 20, needTransport: true, game: 'cashier' },
+  { id: 'analyst', name: { es: 'Analista', en: 'Analyst' }, pay: 900, needCourse: 'university', altContacts: 45, needTransport: true, game: 'cashier' },
   { id: 'manager', name: { es: 'Gerente', en: 'Manager' }, pay: 2000, soon: true },
 ];
 
@@ -390,7 +394,14 @@ export const HAIR_STYLES: T[] = [
 
 /** Precio de cada comida según el tipo de comida elegido. */
 export const MEAL_PRICE: Record<string, number> = { basic: 4, healthy: 8, restaurants: 16 };
-export const NAP_PRICE = 10;
+export const COFFEE_PRICE = 3;
+export const COFFEE_PER_DAY = 3;
+export const WEEKDAYS: T[] = [
+  { es: 'Lunes', en: 'Monday' }, { es: 'Martes', en: 'Tuesday' }, { es: 'Miércoles', en: 'Wednesday' },
+  { es: 'Jueves', en: 'Thursday' }, { es: 'Viernes', en: 'Friday' }, { es: 'Sábado', en: 'Saturday' }, { es: 'Domingo', en: 'Sunday' },
+];
+/** La partida empieza un miércoles. */
+export const FIRST_WEEKDAY = 2;
 /** Se puede dormir desde las 20:00 hasta las 5:00. */
 export const SLEEP_FROM = 20 * 60;
 export const SLEEP_UNTIL = 5 * 60;
