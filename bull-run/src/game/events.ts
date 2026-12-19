@@ -1,6 +1,7 @@
 // Decisiones de la vida real: aparecen de vez en cuando y el jugador elige.
 import { JOB_BY_ID } from './data';
 import type { GameState, T } from './types';
+import { insiderBuy } from './wallst';
 
 export interface EventOption {
   label: T;
@@ -24,6 +25,21 @@ const add = (s: GameState, k: 'hunger' | 'energy' | 'fun', v: number) => {
 };
 
 export const EVENTS: LifeEvent[] = [
+  {
+    id: 'insider',
+    title: { es: 'Un dato secreto', en: 'A secret tip' },
+    text: { es: 'Un conocido que trabaja en una empresa de la bolsa te susurra: "Mañana anunciamos algo enorme, compra hoy". Usar ese dato es ilegal, pero podrías ganar mucho.', en: 'Someone who works at a listed company whispers: "We announce something huge tomorrow, buy today". Using that tip is illegal, but you could make a lot.' },
+    when: (s) => s.courses.includes('finance') && s.day >= 10 && s.cash >= 300,
+    options: [
+      { label: { es: 'Comprar con la mitad de tu efectivo', en: 'Buy with half your cash' }, run: (s, r) => {
+        let k = r || 0.37;
+        const res = insiderBuy(s, () => (k = (k * 9301 + 0.49297) % 1));
+        if (!res) return { es: 'Al final no compraste nada.', en: 'In the end you bought nothing.' };
+        return { es: `La acción subió y ganaste $${res.gain}. Pero alguien podría estar mirando... tu sospecha subió mucho.`, en: `The stock jumped and you made $${res.gain}. But someone might be watching... your suspicion rose a lot.` };
+      } },
+      { label: { es: 'No, es ilegal', en: "No, it's illegal" }, run: (s) => { s.fame += 2; return { es: 'Hiciste lo correcto. Dormirás tranquilo.', en: 'You did the right thing. You will sleep well.' }; } },
+    ],
+  },
   {
     id: 'party',
     title: { es: 'Fiesta', en: 'Party' },

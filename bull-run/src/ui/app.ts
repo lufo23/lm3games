@@ -9,10 +9,11 @@ import {
 import {
   activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyCloth, optCost, jobPay, homePrice, homeValue, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
   jobAvailable, maxBuy, migrate, netWorth, newGame, payDebt, portfolioValue, seesRumorOdds, sell, setExpense, setJob, shiftPay,
-  stageIndex, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
+  stageIndex, learn, startActivity, startCourse, stopActivity, tick, weeklyCosts, withdraw, type Result,
 } from '../game/engine';
 import { EVENT_BY_ID } from '../game/events';
 import { CHAPTERS, goalDone } from '../game/chapters';
+import { BROKER_SALARY, FIRM_COST, LUXURY, LUX_BY_ID, OFFICES, buyLuxury, canFoundFirm, canSpeech, firmWeekly, foundFirm, giveSpeech, hireBroker, hireCost, partyCost, pumpAndDump, throwParty, upgradeOffice } from '../game/wallst';
 import { openCase, streakReward, viewTier, VIEW_NAMES, xpNeeded, type CaseReward } from '../game/progress';
 import { REGIONS, REGION_BY_ID, regionOf } from '../game/regions';
 import { CLOTHES, CLOTH_SLOTS, effectText, outfitEffect } from '../game/clothes';
@@ -27,8 +28,8 @@ import { esc, money, pct, sparkline } from './format';
 import { t, type Key } from './i18n';
 import { createScene, type ObjId } from './scene';
 
-type Tab = 'desk' | 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'expenses' | 'shop' | 'clothes';
-const TABS: Tab[] = ['desk', 'home', 'market', 'portfolio', 'bank', 'work', 'expenses', 'shop', 'clothes'];
+type Tab = 'desk' | 'home' | 'market' | 'portfolio' | 'bank' | 'work' | 'firm' | 'lux' | 'expenses' | 'shop' | 'clothes';
+const TABS: Tab[] = ['desk', 'home', 'market', 'portfolio', 'bank', 'work', 'firm', 'lux', 'expenses', 'shop', 'clothes'];
 
 /** Segundos reales por tick (10 minutos del juego) en velocidad x1. */
 const REAL_SEC_PER_TICK = 2.1;
@@ -44,6 +45,8 @@ const ICONS: Record<Tab, string> = {
   work: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 5-7 8-7s7 2 8 7"/>',
   expenses: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   shop: '<path d="M4 7h16l-1.5 12h-13z"/><path d="M9 7a3 3 0 016 0"/>',
+  firm: '<path d="M4 21V7l8-4 8 4v14M9 21v-5h6v5M8 10h2M14 10h2M8 13h2M14 13h2"/>',
+  lux: '<path d="M6 3h12l3 6-9 12L3 9z"/><path d="M3 9h18M9 3l3 6 3-6"/>',
   clothes: '<path d="M8 4l-5 3 2 4 2-1v10h10V10l2 1 2-4-5-3c-1 2-2.5 3-4 3s-3-1-4-3z"/>',
 };
 
@@ -82,13 +85,15 @@ interface UI {
   floats: { id: number; amount: number; until: number }[];
   caseOpen: { gold: boolean; reward: CaseReward | null; at: number } | null;
   streakShow: { streak: number; cash: number; gold: boolean; case: boolean } | null;
+  gameFor: 'work' | 'speech';
+  epic: { kind: 'bell' | 'rain'; text: string; sub?: string; until: number } | null;
 }
 
 interface Note { id: number; text: string; kind: 'good' | 'bad' | 'info' | 'msg' | 'learn'; until: number; notice?: Notice; }
 
 const WHO: Record<string, [string, string, string]> = {
   mom: ['👩', 'Mamá', 'Mom'], friend: ['🧑', 'Diego (amigo)', 'Diego (friend)'], boss: ['👔', 'Tu jefe', 'Your boss'],
-  bank: ['🏦', 'Banco', 'Bank'], shop: ['🛋️', 'Tienda de muebles', 'Furniture store'],
+  bank: ['🏦', 'Banco', 'Bank'], sec: ['🏛️', 'Comisión de Valores', 'Securities Commission'], shop: ['🛋️', 'Tienda de muebles', 'Furniture store'],
 };
 const shorten = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t);
 
@@ -100,7 +105,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], caseOpen: null, streakShow: null, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
+  const ui: UI = { tab: 'desk', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, phoneApp: 'home', goals: false, wallet: false, skip: false, notes: [], floats: [], caseOpen: null, streakShow: null, gameFor: 'work', epic: null, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
@@ -196,7 +201,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function step(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const paused = !inGame() || ui.pause || !!ui.panel || s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone || !!ui.caseOpen || !!ui.streakShow || (inGame() && !creating() && s.levelUps.length > 0);
+    const paused = !inGame() || ui.pause || !!ui.panel || s.gameOver || (s.won && !s.wonSeen) || !!ui.modal || ui.settings || creating() || !!ui.game || !!s.event || !!s.crisis || (!!ui.menu && !s.activity) || pcOpen() || ui.phone || !!ui.caseOpen || !!ui.streakShow || ui.epic?.kind === 'bell' || (inGame() && !creating() && s.levelUps.length > 0);
     const sp = s.settings.speed;
     if (!paused && sp > 0) {
       const a = s.activity;
@@ -223,10 +228,13 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     if (s.cash !== prevCash) { cashDelta += s.cash - prevCash; prevCash = s.cash; }
     if (Math.abs(cashDelta) >= 1 && now - lastFloat > 350) {
       ui.floats.push({ id: noteId++, amount: cashDelta, until: now + 1600 });
+      if (cashDelta >= 100) sfx('cash');
+      if (cashDelta >= 1000 && !ui.epic) ui.epic = { kind: 'rain', text: `+${m(cashDelta, 0)}`, until: now + 2600 };
       if (ui.floats.length > 3) ui.floats.shift();
       cashDelta = 0; lastFloat = now;
     } else if (Math.abs(cashDelta) < 1 && now - lastFloat > 2000) cashDelta = 0;
     ui.floats = ui.floats.filter((f) => f.until > now);
+    if (ui.epic && ui.epic.kind === 'rain' && now > ui.epic.until) ui.epic = null;
     if (s.shifts > prevShifts) sfx('coin');
     if (s.stats.missions > prevMissions) sfx('success');
     if (s.nextMsgId > prevMsgs) {
@@ -316,7 +324,12 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'withdraw': return run(withdraw(s, n === -1 ? s.savings : n));
       case 'paydebt': return run(payDebt(s));
       case 'course': return run(startCourse(s, arg));
-      case 'job': return run(setJob(s, arg));
+      case 'job': {
+        const was = s.jobId;
+        const r = setJob(s, arg);
+        if (r.ok && arg === 'broker' && was !== 'broker') { ui.epic = { kind: 'bell', text: es() ? '¡Eres corredor de bolsa!' : 'You are a stockbroker!', sub: es() ? 'Bienvenido al piso de la bolsa: gritos, teléfonos y comisiones grandes.' : 'Welcome to the trading floor: shouting, phones and big commissions.', until: performance.now() + 60000 }; sfx('bell'); }
+        return run(r);
+      }
       case 'furn': return run(buyFurniture(s, arg as FurnitureSlot));
       case 'deco': return run(buyDeco(s, arg));
       case 'cloth': { const had = s.wardrobe.includes(arg); const r = buyCloth(s, arg); if (r.ok && !had) sfx('coin'); return run(r); }
@@ -331,6 +344,23 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         break;
       }
       case 'wallet': ui.wallet = !ui.wallet; break;
+      case 'firmFound': {
+        const r = foundFirm(s);
+        if (r.ok) { ui.epic = { kind: 'bell', text: es() ? '¡Fundaste tu firma!' : 'You founded your firm!', sub: es() ? `Tocas la campana de la bolsa. Nace "${s.avatar.name} & Asociados".` : `You ring the market bell. "${s.avatar.name} & Partners" is born.`, until: performance.now() + 60000 }; sfx('bell'); sfx('crowd'); }
+        return run(r);
+      }
+      case 'firmHire': { const r = hireBroker(s); if (r.ok) sfx('cash'); return run(r); }
+      case 'firmOffice': { const r = upgradeOffice(s); if (r.ok) { sfx('bell'); ui.epic = { kind: 'rain', text: es() ? '¡Oficina nueva!' : 'New office!', until: performance.now() + 2600 }; } return run(r); }
+      case 'firmSpeech': {
+        if (!canSpeech(s)) return run({ ok: false, reason: { es: 'Ya diste el discurso de esta semana.', en: 'You already gave this week\'s speech.' } });
+        ui.gameFor = 'speech';
+        ui.game = newMiniGame('speech', L());
+        break;
+      }
+      case 'firmPump': { const r = pumpAndDump(s, Math.random); if (r.ok) { sfx('cash'); learn(s, 'insider'); pushNote(`📢 +${m((r as { gain?: number }).gain ?? 0, 0)} · 🚨 ${es() ? 'Sospecha' : 'Suspicion'} ${Math.round(s.suspicion)}%`, 'bad', undefined, 5000); } return run(r); }
+      case 'lux': { const r = buyLuxury(s, arg); if (r.ok) { sfx('cash'); learn(s, 'fame'); ui.epic = { kind: 'rain', text: `${LUX_BY_ID[arg].icon} ${LUX_BY_ID[arg].name[L()]}`, until: performance.now() + 2600 }; } return run(r); }
+      case 'party': { const r = throwParty(s); if (r.ok) { sfx('crowd'); ui.epic = { kind: 'rain', text: es() ? '🎉 ¡Fiestón!' : '🎉 Epic party!', until: performance.now() + 2600 }; } return run(r); }
+      case 'epicOk': ui.epic = null; break;
       case 'levelOk': s.levelUps.shift(); break;
       case 'streakOk': ui.streakShow = null; break;
       case 'caseOpen': {
@@ -391,6 +421,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'miniEnd': {
         const g = ui.game;
         ui.game = null;
+        if (g && arg === 'go' && ui.gameFor === 'speech') { ui.gameFor = 'work'; const r = giveSpeech(s, g.mult); if (r.ok && g.mult >= 1.2) sfx('crowd'); return run(r); }
+        ui.gameFor = 'work';
         if (g && arg === 'go') return run(startWork(s, g.mult));
         break;
       }
@@ -505,7 +537,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     setMusicMode(inGame() ? 'game' : 'title');
     const html = !inGame()
       ? `<div class="hudlayer">${titleView()}${panelView()}${ui.settings ? settingsView() : ''}${notesView()}</div>`
-      : `<div class="hudlayer">${creating() ? creator() : hud() + tutorialCard() + actionArea() + (pcOpen() ? pc() : '')}${pcOpen() ? "" : ticker()}${phoneTab()}${notesView()}${ui.pause ? pauseView() : ''}${overlays()}</div>`;
+      : `<div class="hudlayer">${creating() ? creator() : hud() + tutorialCard() + actionArea() + (pcOpen() ? pc() : '')}${pcOpen() ? "" : ticker()}${phoneTab()}${notesView()}${ui.epic?.kind === 'rain' ? epicView() : ''}${ui.pause ? pauseView() : ''}${overlays()}</div>`;
     morphdom(layer, html);
     joyEl.style.visibility = !inGame() || ui.pause || creating() || pcOpen() || ui.phone || ui.menu || ui.game || s.event || s.crisis || s.autopilot || (s.activity && s.activity.kind !== 'pc') ? 'hidden' : '';
   }
@@ -705,6 +737,87 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     return '';
   }
 
+  function firmView() {
+    const f = s.firm;
+    if (!f) {
+      const r = canFoundFirm(s);
+      return `<section class="grid"><div class="card wide firmhero">
+        <h2>🏢 ${es() ? 'Tu propia firma de corredores' : 'Your own brokerage firm'}</h2>
+        <p>${es() ? 'Contrata corredores que llaman a clientes y venden acciones por ti. Cada viernes te llevas las comisiones, menos sus sueldos y el alquiler de la oficina. Cuando la bolsa está en euforia ganan mucho más; en pánico, casi nada.' : 'Hire brokers who call clients and sell stocks for you. Every Friday you keep the commissions, minus their salaries and office rent. In a boom they make much more; in a panic, almost nothing.'}</p>
+        <div class="kv"><span>${es() ? 'Para fundarla' : 'To found it'}</span><b>${m(FIRM_COST, 0)}</b></div>
+        <p class="muted small">${es() ? 'Requisito: trabajar como corredor de bolsa o tener la licencia de corredor (curso).' : 'Requirement: work as a stockbroker or hold the broker license (course).'}</p>
+        <button class="btn" data-act="firmFound" ${r.ok ? '' : 'disabled'}>🔔 ${es() ? 'Fundar mi firma' : 'Found my firm'}</button>
+        ${r.ok ? '' : `<p class="muted small">${esc(r.reason[L()])}</p>`}
+      </div></section>`;
+    }
+    const off = OFFICES[f.office];
+    const next = OFFICES[f.office + 1];
+    const wk = firmWeekly(s);
+    const desks = Array.from({ length: off.max }, (_, i) => `<i class="${i < f.brokers ? 'on' : ''}">${i < f.brokers ? '🧑‍💼' : '🪑'}</i>`).join('');
+    const sus = Math.min(100, Math.round(s.suspicion));
+    return `<section class="grid">
+      <div class="card wide">
+        <h2>🏢 ${esc(s.avatar.name)} & ${es() ? 'Asociados' : 'Partners'}</h2>
+        <div class="office o${f.office}"><div class="olabel">${esc(off.name[L()])}</div><div class="desks">${desks}</div></div>
+        <div class="kv"><span>${es() ? 'Corredores' : 'Brokers'}</span><b>${f.brokers} / ${off.max}</b></div>
+        <div class="kv"><span>${es() ? 'Ánimo de la firma' : 'Firm morale'}</span><b>${Math.round(f.morale * 100)}%</b></div>
+        <div class="kv"><span>${es() ? 'Ganancia esperada esta semana' : 'Expected profit this week'}</span><b class="${wk.profit >= 0 ? 'pos' : 'neg'}">${m(wk.profit, 0)}</b></div>
+        <p class="muted small">${es() ? `Comisiones ${m(wk.revenue, 0)} − sueldos ${m(wk.salaries, 0)} − alquiler ${m(wk.rent, 0)}. Se cobra el viernes.` : `Commissions ${m(wk.revenue, 0)} − salaries ${m(wk.salaries, 0)} − rent ${m(wk.rent, 0)}. Paid on Friday.`}</p>
+        <div class="kv"><span>${es() ? 'Semana pasada' : 'Last week'}</span><b>${m(f.lastProfit, 0)}</b></div>
+        <div class="kv"><span>${es() ? 'Total ganado' : 'Total earned'}</span><b>${m(f.totalProfit, 0)}</b></div>
+      </div>
+      <div class="card">
+        <h2>${es() ? 'Hacer crecer la firma' : 'Grow the firm'}</h2>
+        <button class="mbtn" data-act="firmHire" ${f.brokers >= off.max ? 'disabled' : ''}><b>🧑‍💼 ${es() ? 'Contratar corredor' : 'Hire a broker'} · ${m(hireCost(s), 0)}</b><span>${es() ? `Sueldo ${m(BROKER_SALARY, 0)} por semana. Vende unos ${m(480, 0)} por semana en un mercado normal.` : `Salary ${m(BROKER_SALARY, 0)} a week. Sells about ${m(480, 0)} a week in a normal market.`}</span></button>
+        ${next ? `<button class="mbtn" data-act="firmOffice"><b>🏙️ ${es() ? 'Mudarse a' : 'Move to'}: ${esc(next.name[L()])} · ${m(next.price, 0)}</b><span>${es() ? `Hasta ${next.max} corredores. Alquiler ${m(next.rent, 0)} por semana. Da fama.` : `Up to ${next.max} brokers. Rent ${m(next.rent, 0)} a week. Gives fame.`}</span></button>` : ''}
+        <button class="mbtn ${canSpeech(s) ? '' : 'off'}" data-act="firmSpeech"><b>🎤 ${es() ? 'Dar un discurso' : 'Give a speech'}</b><span>${canSpeech(s) ? (es() ? 'Minijuego: motiva a tus corredores para que vendan más esta semana.' : 'Minigame: pump up your brokers to sell more this week.') : (es() ? 'Ya diste el discurso de esta semana.' : 'You already gave this week\'s speech.')}</span></button>
+      </div>
+      <div class="card shady">
+        <h2>🕶️ ${es() ? 'Zona turbia' : 'Shady zone'}</h2>
+        <p class="muted small">${es() ? 'Es ilegal. Ganas rápido, pero sube tu sospecha. Si llega a 100%, te investigan: multa enorme, pierdes fama y corredores.' : 'It is illegal. Quick money, but your suspicion rises. At 100% you get investigated: huge fine, lost fame and brokers.'}</p>
+        <div class="kv"><span>🚨 ${es() ? 'Sospecha' : 'Suspicion'}</span><b class="${sus >= 60 ? 'neg' : ''}">${sus}%</b></div>
+        <div class="bar sus"><i style="width:${sus}%"></i></div>
+        <button class="mbtn" data-act="firmPump"><b>📢 ${es() ? 'Inflar una acción basura' : 'Pump a junk stock'}</b><span>${es() ? 'Tus corredores convencen a clientes de comprar una empresa que no vale nada. +sospecha' : 'Your brokers talk clients into a worthless company. +suspicion'}</span></button>
+      </div>
+    </section>`;
+  }
+
+  function luxView() {
+    const pc = partyCost(s);
+    const wk = Math.floor(s.day / 7);
+    return `<section class="grid">
+      <div class="card wide">
+        <h2>⭐ ${es() ? 'Tu fama' : 'Your fame'}: ${Math.round(s.fame)}</h2>
+        <p class="muted small">${es() ? 'Los lujos y las fiestas te dan fama. La fama trae contactos cada semana y más clientes para tu firma. Pero un lujo no es inversión: no suma a tu patrimonio y algunos cuestan mantenimiento cada viernes.' : 'Luxuries and parties give fame. Fame brings weekly contacts and more clients for your firm. But a luxury is not an investment: it does not add to net worth and some cost upkeep every Friday.'}</p>
+      </div>
+      <div class="card">
+        <h2>🎉 ${es() ? 'Fiesta en tu casa' : 'House party'}</h2>
+        <p class="muted small">${es() ? '+fama, +4 contactos, +mucho ánimo, cansa. Una por semana. Más lujos = fiesta más cara (y mejor).' : '+fame, +4 contacts, +lots of mood, tiring. Once a week. More luxuries = pricier (and better) party.'}</p>
+        <button class="btn" data-act="party" ${s.partyWeek === wk || s.cash < pc ? 'disabled' : ''}>${s.partyWeek === wk ? (es() ? 'Ya hiciste la de esta semana' : 'Done this week') : `${es() ? 'Hacer fiesta' : 'Throw party'} · ${m(pc, 0)}`}</button>
+      </div>
+      ${LUXURY.map((l) => {
+        const own = s.luxury.includes(l.id);
+        const lock = s.level < l.minLevel;
+        return `<div class="card lux ${own ? 'own' : ''}"><div class="luxic">${l.icon}</div><h2>${esc(l.name[L()])}</h2><p class="muted small">${esc(l.desc[L()])}</p>
+          <div class="kv"><span>⭐ ${es() ? 'Fama' : 'Fame'}</span><b>+${l.fame}</b></div>
+          <div class="kv"><span>🔧 ${es() ? 'Mantenimiento' : 'Upkeep'}</span><b>${l.upkeep ? `${m(l.upkeep, 0)}/${es() ? 'sem' : 'wk'}` : (es() ? 'Nada' : 'None')}</b></div>
+          ${own ? `<span class="pill">${es() ? '¡Es tuyo!' : 'Yours!'}</span>` : lock ? `<span class="muted small">🔒 ${es() ? `Desde nivel ${l.minLevel}` : `From level ${l.minLevel}`} · ${m(l.price, 0)}</span>` : `<button class="btn sm" data-act="lux" data-arg="${l.id}" ${s.cash < l.price ? 'disabled' : ''}>${m(l.price, 0)}</button>`}
+        </div>`;
+      }).join('')}
+    </section>`;
+  }
+
+  function epicView() {
+    if (!ui.epic || performance.now() > ui.epic.until) return '';
+    const e = ui.epic;
+    if (e.kind === 'rain') {
+      return `<div class="moneyrain" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="left:${(i * 41) % 100}%;animation-delay:${((i * 17) % 12) / 10}s;animation-duration:${1.6 + ((i * 7) % 8) / 10}s">💵</i>`).join('')}<div class="raintext">${esc(e.text)}</div></div>`;
+    }
+    return `<div class="overlay" data-act="epicOk"><div class="modal good bellbox" role="dialog" aria-modal="true">${confetti(30)}
+      <div class="bell">🔔</div><h2>${esc(e.text)}</h2><p>${esc(e.sub ?? '')}</p>
+      <button class="btn" data-act="epicOk">${es() ? '¡Vamos!' : "Let's go!"}</button></div></div>`;
+  }
+
   function hud() {
     const nw = netWorth(s);
     const speeds: Speed[] = [0, 1, 2, 4];
@@ -734,6 +847,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         </div>
         ${goalStrip(nw)}
       </div>
+      ${s.suspicion >= 1 ? `<div class="susline ${s.suspicion >= 60 ? 'warn' : ''}">🚨 ${es() ? 'Sospecha' : 'Suspicion'} ${Math.min(100, Math.round(s.suspicion))}%</div>` : ''}
       ${s.debt > 0 ? `<div class="debtline ${s.debt > 500 ? 'warn' : ''}">${es() ? 'Deuda' : 'Debt'}: ${m(s.debt, 0)} / ${m(1000, 0)}</div>` : ''}
       ${s.settings.speed === 0 && !(s.activity && s.activity.kind !== 'pc') ? `<button class="pausetag" data-act="speed" data-arg="1">❚❚ ${es() ? 'En pausa · toca para seguir' : 'Paused · tap to resume'}</button>` : ''}
     </header>`;
@@ -863,6 +977,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     work: { name: ['Trabajo', 'Work'], desc: ['Cursos y mejores empleos', 'Courses and better jobs'] },
     expenses: { name: ['Gastos', 'Bills'], desc: ['Comida, transporte, ocio y seguro', 'Food, transport, fun and insurance'] },
     shop: { name: ['Tienda', 'Shop'], desc: ['Muebles, decoración y mudanzas', 'Furniture, decor and moving'] },
+    firm: { name: ['Mi firma', 'My firm'], desc: ['Corredores que ganan dinero por ti', 'Brokers who make money for you'] },
+    lux: { name: ['Lujos', 'Luxury'], desc: ['Autos, yates, fiestas y fama', 'Cars, yachts, parties and fame'] },
     clothes: { name: ['Ropa', 'Clothes'], desc: ['Prendas que te dan bonos', 'Clothes that give bonuses'] },
   };
   const appName = (k: Tab) => (k === 'desk' ? 'BullOS' : APP_INFO[k].name[es() ? 0 : 1]);
@@ -970,7 +1086,9 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   }
 
   function tabs(): Tab[] {
-    return TABS.filter((k) => k !== 'desk' && ((k !== 'market' && k !== 'portfolio') || canInvest(s)));
+    return TABS.filter((k) => k !== 'desk' && ((k !== 'market' && k !== 'portfolio') || canInvest(s))
+      && (k !== 'firm' || !!s.firm || ['analyst', 'broker'].includes(s.jobId) || s.courses.includes('license') || s.studying?.id === 'license')
+      && (k !== 'lux' || s.level >= 3 || s.luxury.length > 0));
   }
 
   function view() {
@@ -985,6 +1103,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'expenses': return expensesView();
       case 'shop': return shopView();
       case 'clothes': return clothesView();
+      case 'firm': return firmView();
+      case 'lux': return luxView();
     }
   }
 
@@ -1356,6 +1476,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   function courseVisible(c: (typeof COURSES)[number]): boolean {
     if (s.courses.includes(c.id) || s.studying?.id === c.id) return true;
     if (c.id === 'crypto') return netWorth(s) >= 5000;
+    if (c.id === 'license') return ['assistant', 'analyst', 'broker'].includes(s.jobId) || s.courses.includes('university');
     if (c.id !== 'finance' && !s.courses.includes('finance')) return false;
     return true;
   }
@@ -1425,7 +1546,8 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         <button class="btn" data-act="wonOk">${es() ? 'Seguir jugando' : 'Keep playing'}</button>
       </div></div>`;
     }
-    if (ui.game) return out + gameView(ui.game, L(), shiftPay(s));
+    if (ui.game) return out + gameView(ui.game, L(), shiftPay(s), ui.gameFor);
+    if (ui.epic?.kind === 'bell') return out + epicView();
     const prog = progressOverlay();
     if (prog) return out + prog;
     if (ui.phone && !ui.modal) out += phoneView();
@@ -1507,7 +1629,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
         <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar, Esc para el menú.' : 'Controls: click or tap to walk, WASD or arrows, E to use, Esc for the menu.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v1.6 · LM3Games</p>`;
+        <p class="muted small">${tx('disclaimer')} · v1.7 · LM3Games</p>`;
     }
     return `<div class="overlay"><div class="modal opts-modal" role="dialog" aria-modal="true">
         <h2>${tx('settings')}</h2>

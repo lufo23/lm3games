@@ -120,6 +120,7 @@ export const JOBS: JobDef[] = [
   { id: 'cashier', name: { es: 'Cajero', en: 'Cashier' }, pay: 250, needCourse: 'customer', altContacts: 6, needTransport: true, game: 'cashier' },
   { id: 'assistant', name: { es: 'Asistente administrativo', en: 'Office assistant' }, pay: 450, needCourse: 'technical', altContacts: 20, needTransport: true, game: 'cashier' },
   { id: 'analyst', name: { es: 'Analista', en: 'Analyst' }, pay: 900, needCourse: 'university', altContacts: 45, needTransport: true, game: 'cashier' },
+  { id: 'broker', name: { es: 'Corredor de bolsa', en: 'Stockbroker' }, pay: 1400, needCourse: 'license', altContacts: 70, needTransport: true, game: 'cashier' },
   { id: 'manager', name: { es: 'Gerente', en: 'Manager' }, pay: 2000, soon: true },
 ];
 
@@ -164,6 +165,11 @@ export const COURSES: CourseDef[] = [
     id: 'university', kind: 'work', cost: 8000, days: 120,
     name: { es: 'Carrera universitaria', en: 'University degree' },
     desc: { es: 'Te permite ser analista.', en: 'Lets you become an analyst.' },
+  },
+  {
+    id: 'license', kind: 'work', cost: 3000, days: 25,
+    name: { es: 'Licencia de corredor de bolsa', en: 'Stockbroker license' },
+    desc: { es: 'Te permite trabajar como corredor de bolsa y fundar tu propia firma.', en: 'Lets you work as a stockbroker and found your own firm.' },
   },
 ];
 
@@ -300,6 +306,14 @@ export const LESSONS: Record<string, { title: T; text: T }> = {
   commission: {
     title: { es: 'Comisión', en: 'Fee' },
     text: { es: 'Cada compra o venta cuesta $1. Comprar y vender muy seguido se come tus ganancias.', en: 'Each buy or sell costs $1. Trading too often eats your profits.' },
+  },
+  insider: {
+    title: { es: 'Información privilegiada', en: 'Insider trading' },
+    text: { es: 'Comprar o vender acciones usando un dato secreto que el público no conoce es ilegal. También lo es inflar una acción con mentiras para vendérsela cara a otros. Las autoridades vigilan y las multas son enormes: puedes perder mucho más de lo que ganaste.', en: 'Trading on secret information the public does not have is illegal. So is hyping a stock with lies to sell it high to others. Regulators watch, and fines are huge: you can lose far more than you made.' },
+  },
+  fame: {
+    title: { es: 'Fama y contactos', en: 'Fame and contacts' },
+    text: { es: 'Los lujos dan fama, y la fama trae contactos y clientes. Pero ojo: un lujo no es una inversión. Pierde valor y cuesta mantenerlo cada semana.', en: 'Luxuries bring fame, and fame brings contacts and clients. But careful: a luxury is not an investment. It loses value and costs upkeep every week.' },
   },
   inflation: {
     title: { es: 'Inflación', en: 'Inflation' },

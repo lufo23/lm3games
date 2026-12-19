@@ -77,7 +77,7 @@ export interface Scheduled {
 export type FurnitureSlot = 'bed' | 'kitchen' | 'sofa' | 'desk';
 export type ActivityKind = 'sleep' | 'nap' | 'eat' | 'tv' | 'work' | 'study' | 'pc' | 'coffee' | 'out' | 'hospital' | 'shower' | 'relax' | 'gym';
 
-export type PhoneFrom = 'mom' | 'friend' | 'boss' | 'bank' | 'shop';
+export type PhoneFrom = 'mom' | 'friend' | 'boss' | 'bank' | 'shop' | 'sec';
 
 export interface PhoneOffer {
   kind: 'furn' | 'gig' | 'job';
@@ -165,7 +165,7 @@ export interface GameState {
   shifts: number;
   /** Paso del tutorial (-1 = terminado o saltado). */
   tutorial: number;
-  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number; profit: number; dividends: number; casesOpened: number };
+  stats: { meals: number; sleeps: number; pcUses: number; moved: boolean; missions: number; outings: number; gigs: number; paydays: number; bestMult: number; hospital: number; maxWorth: number; profit: number; dividends: number; casesOpened: number; caught: number };
   unlocked: AssetGroup[];
   /** Sueldo ganado en la semana que se cobra el viernes. */
   pendingPay: number;
@@ -235,6 +235,17 @@ export interface GameState {
   /** Nivel del personaje y experiencia acumulada hacia el siguiente. */
   level: number;
   xp: number;
+  /** Lujos comprados (ids de LUXURY). */
+  luxury: string[];
+  /** Fama: sube con lujos, fiestas y tu firma. Da contactos y clientes. */
+  fame: number;
+  /** Sospecha de las autoridades (0-100). En 100 te investigan. */
+  suspicion: number;
+  /** Dinero ganado con tratos turbios (la multa lo tiene en cuenta). */
+  dirty: number;
+  partyWeek: number;
+  /** Tu firma de corredores. */
+  firm: { brokers: number; office: number; morale: number; speechWeek: number; dirtyWeek: number; lastProfit: number; totalProfit: number; founded: number } | null;
   /** Maletines de premio sin abrir. */
   cases: { normal: number; gold: number };
   /** Subidas de nivel que la interfaz todavía no celebró. */

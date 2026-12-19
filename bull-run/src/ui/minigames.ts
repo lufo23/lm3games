@@ -8,7 +8,9 @@ export type MiniKind =
   | 'delivery' | 'memory' | 'sort' | 'traffic' // repartidor
   | 'cashier' | 'scan' // cajero
   | 'file' | 'email' // asistente
-  | 'trend' | 'compare'; // analista
+  | 'trend' | 'compare' // analista
+  | 'calls' | 'floor' // corredor de bolsa
+  | 'speech'; // discurso en tu firma
 
 /** Minijuegos de cada trabajo: cambian cada día. */
 const JOB_GAMES: Record<string, MiniKind[]> = {
@@ -17,6 +19,7 @@ const JOB_GAMES: Record<string, MiniKind[]> = {
   cashier: ['cashier', 'scan'],
   assistant: ['file', 'email'],
   analyst: ['trend', 'compare'],
+  broker: ['calls', 'floor'],
 };
 
 export function miniForDay(jobId: string, day: number): MiniKind {
@@ -97,6 +100,26 @@ const FOLDERS = [
   { id: 'm', label: 'M – Q', test: (c: string) => c > 'L' && c <= 'Q' },
   { id: 'r', label: 'R – Z', test: (c: string) => c > 'Q' },
 ];
+const CLIENTS: { icon: string; who: [string, string]; says: [string, string]; fit: 'safe' | 'mid' | 'risky' }[] = [
+  { icon: '👵', who: ['Doña Rosa, jubilada', 'Rosa, retired'], says: ['No quiero perder mis ahorros de toda la vida.', "I don't want to lose my life savings."], fit: 'safe' },
+  { icon: '👨‍🏫', who: ['Profesor Luis', 'Mr. Luis, teacher'], says: ['Quiero algo seguro para la universidad de mis hijos.', 'I want something safe for my kids\' college.'], fit: 'safe' },
+  { icon: '🧔', who: ['Don Pedro, panadero', 'Pedro, baker'], says: ['Quiero crecer, pero sin sustos grandes.', 'I want growth, but no big scares.'], fit: 'mid' },
+  { icon: '👩‍💼', who: ['Carla, gerenta', 'Carla, manager'], says: ['Tengo 10 años por delante, algo equilibrado.', 'I have 10 years ahead, something balanced.'], fit: 'mid' },
+  { icon: '🧑‍🎤', who: ['Kevin, 22 años', 'Kevin, 22'], says: ['¡Quiero hacerme rico rápido, aunque arriesgue!', 'I want to get rich fast, even if risky!'], fit: 'risky' },
+  { icon: '🤑', who: ['Señor Millones', 'Mr. Millions'], says: ['Me sobra el dinero. Dame emoción.', 'I have money to spare. Give me thrills.'], fit: 'risky' },
+  { icon: '👩‍⚕️', who: ['Dra. Paz', 'Dr. Paz'], says: ['Ahorro para mi casa en 2 años. No puedo perder.', 'Saving for a house in 2 years. Can\'t lose it.'], fit: 'safe' },
+  { icon: '🧑‍💻', who: ['Mateo, programador', 'Mateo, programmer'], says: ['Algo que crezca con los años, normalito.', 'Something that grows over the years, normal.'], fit: 'mid' },
+];
+
+const SPEECH: { moment: [string, string]; good: [string, string]; bad: [string, string][] }[] = [
+  { moment: ['Empiezas el discurso…', 'You start the speech…'], good: ['¡Este mes vamos a romper todos los récords!', 'This month we break every record!'], bad: [['Bueno… hagan lo que puedan.', 'Well… do what you can.'], ['¿Alguien vio mi café?', 'Has anyone seen my coffee?']] },
+  { moment: ['Alguien bosteza al fondo…', 'Someone yawns at the back…'], good: ['¡Cada llamada es una oportunidad! ¡Levántense!', 'Every call is a chance! Stand up!'], bad: [['Sí, yo también tengo sueño.', 'Yeah, I am sleepy too.'], ['Mejor vayamos a almorzar.', "Let's just go to lunch."]] },
+  { moment: ['Un corredor dice que el mercado está difícil…', 'A broker says the market is tough…'], good: ['¡Los mejores brillan cuando todo está difícil!', 'The best shine when it gets tough!'], bad: [['Tienes razón, rindámonos.', "You're right, let's give up."], ['El mercado es aburrido.', 'The market is boring.']] },
+  { moment: ['Llega el final del discurso…', 'Time to wrap up…'], good: ['¡Ahora agarren esos teléfonos y a vender!', 'Now grab those phones and sell!'], bad: [['Eso es todo, supongo.', "That's all, I guess."], ['Pueden irse temprano hoy.', 'You can leave early today.']] },
+  { moment: ['Los nuevos te miran nerviosos…', 'The new hires look nervous…'], good: ['¡Hace un año yo estaba donde ustedes están!', 'A year ago I was where you are!'], bad: [['Los nuevos siempre fallan.', 'New people always fail.'], ['No sé ni sus nombres.', "I don't even know your names."]] },
+  { moment: ['Todos aplauden…', 'Everyone claps…'], good: ['¡Esta firma es una familia y vamos por más!', 'This firm is a family and we want more!'], bad: [['Ya, ya, silencio.', 'Okay, okay, quiet.'], ['Gracias, me voy a mi yate.', 'Thanks, off to my yacht.']] },
+];
+
 const strip = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 
 const EMAILS: { es: string; en: string; kind: 'urgent' | 'normal' | 'spam' }[] = [
@@ -262,6 +285,52 @@ const DEFS: Record<MiniKind, Def> = {
       g.options = cos.map((c, i) => ({ id: String(i), label: `${c}<br><b>${fmt(nums[i])}</b>` }));
     },
   },
+  calls: {
+    title: ['Llamadas a clientes', 'Client calls'],
+    intro: ['Suena el teléfono: cada cliente quiere algo distinto. Ofrécele lo que le conviene según su perfil y cierra la venta.', 'The phone rings: each client wants something different. Offer what fits their profile and close the sale.'],
+    dur: 25_000, goal: 8, layout: 'list',
+    round: (g, es) => {
+      const c = pickOne(CLIENTS);
+      g.ask = `<div class="caller"><span class="cav">${c.icon}</span><div><b>${es ? c.who[0] : c.who[1]}</b><p>"${es ? c.says[0] : c.says[1]}"</p></div></div>`;
+      g.answer = c.fit;
+      g.options = shuffle([
+        { id: 'safe', label: es ? '🏦 Bonos y acciones seguras' : '🏦 Bonds and safe stocks' },
+        { id: 'mid', label: es ? '📊 Mezcla de empresas grandes' : '📊 Mix of big companies' },
+        { id: 'risky', label: es ? '🚀 Acciones de riesgo y cripto' : '🚀 Risky stocks and crypto' },
+      ]);
+    },
+  },
+  floor: {
+    title: ['Piso de la bolsa', 'Trading floor'],
+    intro: ['¡Gritos por todos lados! Mira la orden del cliente y el precio: compra si está barato, vende si está caro, espera si no llega.', 'Shouting everywhere! Read the client order and the price: buy if cheap, sell if expensive, wait if not there yet.'],
+    dur: 25_000, goal: 9, layout: 'grid3',
+    round: (g, es) => {
+      const sym = pickOne(['TCR', 'CFV', 'SOL', 'PTP', 'VTF', 'NBL', 'PXP']);
+      const target = rnd(20, 80);
+      const kind = pickOne(['buy', 'sell'] as const);
+      const r = Math.random();
+      const price = r < 0.33 ? target : kind === 'buy' ? (r < 0.66 ? target - rnd(1, 6) : target + rnd(1, 6)) : (r < 0.66 ? target + rnd(1, 6) : target - rnd(1, 6));
+      const hit = kind === 'buy' ? price <= target : price >= target;
+      g.ask = `<div class="floorq"><b>${sym}</b> <span class="fp">$${price}</span><p>${kind === 'buy' ? (es ? `Cliente: "Compra si está a $${target} o menos"` : `Client: "Buy at $${target} or less"`) : (es ? `Cliente: "Vende si llega a $${target} o más"` : `Client: "Sell at $${target} or more"`)}</p></div>`;
+      g.answer = hit ? kind : 'wait';
+      g.options = [
+        { id: 'buy', label: es ? 'COMPRA' : 'BUY', style: 'background:#22c55e;color:#fff' },
+        { id: 'wait', label: es ? 'ESPERA' : 'WAIT', style: 'background:#64748b;color:#fff' },
+        { id: 'sell', label: es ? 'VENDE' : 'SELL', style: 'background:#ef4444;color:#fff' },
+      ];
+    },
+  },
+  speech: {
+    title: ['Discurso a tus corredores', 'Speech to your brokers'],
+    intro: ['Tus corredores te miran. Elige la frase que más los motive en cada momento. Un buen discurso los hace vender más toda la semana.', 'Your brokers are watching. Pick the most motivating line each time. A great speech makes them sell more all week.'],
+    dur: 20_000, goal: 7, layout: 'list',
+    round: (g, es) => {
+      const q = pickOne(SPEECH);
+      g.ask = `<div class="speechq">🎤 ${es ? q.moment[0] : q.moment[1]}</div>`;
+      g.answer = 'ok';
+      g.options = shuffle([{ id: 'ok', label: es ? q.good[0] : q.good[1] }, ...q.bad.map((b, i) => ({ id: `b${i}`, label: es ? b[0] : b[1] }))]);
+    },
+  },
 };
 
 export function newMiniGame(kind: MiniKind, lang: Lang = 'es'): MiniGame {
@@ -312,7 +381,8 @@ export function miniClick(g: MiniGame, arg: string, now: number) {
   else newRound(g);
 }
 
-export function gameView(g: MiniGame, L: Lang, basePay: number): string {
+export function gameView(g: MiniGame, L: Lang, basePay: number, purpose: 'work' | 'speech' = 'work'): string {
+  const speech = purpose === 'speech';
   const es = L === 'es';
   g.lang = L;
   const d = DEFS[g.kind];
@@ -322,7 +392,7 @@ export function gameView(g: MiniGame, L: Lang, basePay: number): string {
   if (g.phase === 'intro') {
     const secs = Math.round(d.dur / 1000);
     body = `<p>${d.intro[es ? 0 : 1]} ${es ? `Tienes ${secs} segundos para ${g.goal} aciertos. Equivocarte resta.` : `You have ${secs} seconds for ${g.goal} hits. Mistakes count against you.`}</p>
-      <p class="muted small">${es ? `Pago del turno: de ${m(basePay * 0.6)} a ${m(basePay * 1.5)}.` : `Shift pay: ${m(basePay * 0.6)} to ${m(basePay * 1.5)}.`}</p>
+      ${speech ? '' : `<p class="muted small">${es ? `Pago del turno: de ${m(basePay * 0.6)} a ${m(basePay * 1.5)}.` : `Shift pay: ${m(basePay * 0.6)} to ${m(basePay * 1.5)}.`}</p>`}
       <div class="btns"><button class="btn" data-act="mini" data-arg="start">${es ? 'Empezar' : 'Start'}</button>
       <button class="btn ghost" data-act="miniEnd" data-arg="cancel">${es ? 'Volver' : 'Back'}</button></div>`;
   } else if (g.phase === 'play') {
@@ -339,6 +409,14 @@ export function gameView(g: MiniGame, L: Lang, basePay: number): string {
   } else {
     const pct = Math.round(g.mult * 100);
     const good = g.mult >= 1.2 ? (es ? '¡Excelente turno!' : 'Excellent shift!') : g.mult >= 1 ? (es ? 'Buen turno' : 'Good shift') : (es ? 'Turno flojo' : 'Weak shift');
+    if (speech) {
+      const mor = Math.round(Math.max(0.8, Math.min(1.4, g.mult - 0.1)) * 100);
+      body = `<h3>${g.mult >= 1.2 ? (es ? '¡Discurso épico! Todos aplauden de pie' : 'Epic speech! Standing ovation') : g.mult >= 1 ? (es ? 'Buen discurso' : 'Good speech') : (es ? 'Discurso flojo…' : 'Weak speech…')}</h3>
+        <p class="big">${es ? 'Ánimo de la firma' : 'Firm morale'}: ${mor}%</p>
+        <p class="muted small">${es ? 'Tus corredores venderán así toda la semana.' : 'Your brokers will sell like this all week.'}</p>
+        <button class="btn" data-act="miniEnd" data-arg="go">${es ? 'Volver a la oficina' : 'Back to the office'}</button>`;
+      return `<div class="overlay"><div class="modal minigame" role="dialog" aria-modal="true"><div class="eyebrow">${es ? 'Tu firma' : 'Your firm'}</div><h2>${title}</h2>${body}</div></div>`;
+    }
     body = `<h3>${good}</h3>
       <p>${es ? `Aciertos: ${g.correct} · Errores: ${g.wrong}` : `Right: ${g.correct} · Wrong: ${g.wrong}`}</p>
       <p class="big">${pct}% → ${m(basePay * g.mult)}</p>

@@ -1,7 +1,7 @@
 // Sonido y música hechos con código (Web Audio): no hay archivos que descargar.
 // El navegador solo deja sonar después del primer toque, por eso unlock().
 
-type Sfx = 'msg' | 'click' | 'coin' | 'success' | 'error' | 'good' | 'bad' | 'eat' | 'sip' | 'door' | 'achievement';
+type Sfx = 'msg' | 'click' | 'coin' | 'success' | 'error' | 'good' | 'bad' | 'eat' | 'sip' | 'door' | 'achievement' | 'cash' | 'bell' | 'crowd';
 
 let ctx: AudioContext | null = null;
 let sfxGain: GainNode;
@@ -109,6 +109,9 @@ export function sfx(name: Sfx) {
     case 'eat': for (let i = 0; i < 3; i++) noise(t + i * 0.12, 0.07, 0.25, o, 1200); break;
     case 'sip': tone(400, t, 0.25, 'sine', 0.2, o, 900); break;
     case 'door': noise(t, 0.15, 0.3, o, 300); tone(140, t, 0.15, 'sine', 0.3, o); break;
+    case 'cash': noise(t, 0.05, 0.3, o, 3000); noise(t + 0.06, 0.04, 0.25, o, 2500); tone(2093, t + 0.1, 0.5, 'sine', 0.18, o); tone(2637, t + 0.1, 0.45, 'sine', 0.12, o); break;
+    case 'bell': [523, 1046, 1569, 2093].forEach((f, i) => tone(f, t, 2.2 - i * 0.4, 'sine', 0.22 / (i + 1), o)); tone(523, t + 0.6, 1.6, 'sine', 0.12, o); break;
+    case 'crowd': for (let i = 0; i < 10; i++) noise(t + i * 0.09, 0.25, 0.12, o, 500 + (i % 3) * 400); tone(220, t, 0.6, 'sawtooth', 0.03, o, 330); break;
   }
 }
 
