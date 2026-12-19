@@ -227,5 +227,5 @@ export interface GameState {
   won: boolean;
   wonSeen: boolean;
   bestStage: number;
-  settings: { lang: Lang; edu: boolean; speed: Speed; music: boolean; sfx: boolean };
+  settings: { lang: Lang; edu: boolean; speed: Speed; music: boolean; sfx: boolean; musicVol: number; sfxVol: number; startSpeed: Speed; bigText: boolean; joystick: 'auto' | 'on' | 'off' };
 }

@@ -113,7 +113,7 @@ export function newGame(seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0, lang:
     learned: [],
     inbox: [],
     bestStage: 0,
-    settings: { lang, edu: true, speed: 1, music: true, sfx: true },
+    settings: { lang, edu: true, speed: 1, music: true, sfx: true, musicVol: 70, sfxVol: 80, startSpeed: 1, bigText: false, joystick: 'auto' },
   };
   for (const d of STOCKS) {
     const p = d.basePrice * between(s, 0.85, 1.15);

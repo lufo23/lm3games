@@ -12,6 +12,8 @@ let musicTimer: number | null = null;
 let nextBarTime = 0;
 let bar = 0;
 let mode: 'title' | 'game' = 'game';
+let musicLevel = 0.16;
+let sfxLevel = 0.5;
 
 function ensure(): AudioContext | null {
   if (ctx) return ctx;
@@ -19,10 +21,10 @@ function ensure(): AudioContext | null {
   if (!AC) return null;
   ctx = new AC();
   sfxGain = ctx.createGain();
-  sfxGain.gain.value = 0.5;
+  sfxGain.gain.value = sfxLevel;
   sfxGain.connect(ctx.destination);
   musicGain = ctx.createGain();
-  musicGain.gain.value = 0.16;
+  musicGain.gain.value = musicLevel;
   musicGain.connect(ctx.destination);
   return ctx;
 }
@@ -33,6 +35,15 @@ export function unlock() {
   if (!c) return;
   if (c.state === 'suspended') void c.resume();
   if (musicOn && musicTimer == null) startMusic();
+}
+
+/** Volumen de 0 a 100. */
+export function setVolumes(music: number, sfx: number) {
+  musicLevel = 0.16 * (music / 70);
+  sfxLevel = 0.5 * (sfx / 80);
+  if (!ctx) return;
+  if (musicTimer != null) musicGain.gain.setTargetAtTime(musicLevel, ctx.currentTime, 0.05);
+  sfxGain.gain.setTargetAtTime(sfxLevel, ctx.currentTime, 0.05);
 }
 
 export function setAudio(music: boolean, sfx: boolean) {
@@ -217,7 +228,7 @@ export function setMusicMode(m: 'title' | 'game') {
     old.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
     setTimeout(() => old.disconnect(), 2000);
     musicGain = ctx.createGain();
-    musicGain.gain.value = 0.16;
+    musicGain.gain.value = musicLevel;
     musicGain.connect(ctx.destination);
     nextBarTime = ctx.currentTime + 0.3;
   }
@@ -227,7 +238,7 @@ function startMusic() {
   const c = ensure();
   if (!c || musicTimer != null) return;
   nextBarTime = c.currentTime + 0.2;
-  musicGain.gain.setValueAtTime(0.16, c.currentTime);
+  musicGain.gain.setValueAtTime(musicLevel, c.currentTime);
   musicTimer = window.setInterval(() => {
     if (!ctx || ctx.state !== 'running') return;
     while (nextBarTime < ctx.currentTime + 1) {

@@ -4,7 +4,7 @@
 import morphdom from 'morphdom';
 import {
   HOMES, PLACE_NAME, COFFEE_PER_DAY, COFFEE_PRICE, COURSES, COURSE_BY_ID, DECO, GROUPS, TUTORIAL, WEEKDAYS, EXPENSES, EXPENSE_CATS, FURNITURE, FURNITURE_SLOTS, HAIRS, HAIR_STYLES, JOBS, JOB_BY_ID,
-  PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
+  LESSONS, PANTS, SECTORS, SHIRTS, SKINS, STAGES, STOCKS, STOCK_BY_ID,
 } from '../game/data';
 import {
   activityDef, acceptOffer, unreadMsgs, buy, moveHome, weekdayOf, canGoOut, canStartWork, crisisText, goOut, resolveCrisis, resolveEvent, setAutopilot, startWork, weekday, groupOf, groupOpen, isNight, mealPrice, buyDeco, buyCloth, buyFurniture, canInvest, clockMinutes, courseHours, currentPay, deposit, expenseOpt,
@@ -16,7 +16,7 @@ import { CHAPTERS, goalDone } from '../game/chapters';
 import { CLOTHES, CLOTH_SLOTS, effectText, outfitEffect } from '../game/clothes';
 import { deleteSave, loadGame, loadMeta, saveGame, saveMeta } from '../game/save';
 import { ACHIEVEMENTS, updateMeta } from '../game/achievements';
-import { setAudio, setMusicMode, sfx, unlock } from './audio';
+import { setAudio, setMusicMode, setVolumes, sfx, unlock } from './audio';
 import { gameView, miniForDay, newMiniGame, miniClick, miniTick, type MiniGame, type MiniKind } from './minigames';
 import { MISSION_BY_ID, OUTINGS, isWeekend } from '../game/weekend';
 import type { ActivityKind, ExpenseCat, FurnitureSlot, GameState, Notice, Speed } from '../game/types';
@@ -69,6 +69,7 @@ interface UI {
   screen: 'title' | 'game';
   pause: boolean;
   panel: 'achs' | 'how' | 'credits' | 'confirmNew' | null;
+  optTab: 'sound' | 'screen' | 'game' | 'guide' | 'save';
   phone: boolean;
   goals: boolean;
 }
@@ -81,7 +82,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   } catch {
     s = newGame();
   }
-  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, goals: false, screen: restored ? 'game' : 'title', pause: false, panel: null };
+  const ui: UI = { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, toast: null, menu: null, nameDraft: s.avatar.name, game: null, phone: false, goals: false, screen: restored ? 'game' : 'title', pause: false, panel: null, optTab: 'sound' };
   const meta = loadMeta();
   setAudio(s.settings.music, s.settings.sfx);
   root.addEventListener('pointerdown', () => unlock(), { capture: true });
@@ -224,6 +225,13 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   layer.addEventListener('input', (ev) => {
     const el = ev.target as HTMLInputElement;
     if (el.id === 'avname') ui.nameDraft = el.value.slice(0, 16);
+    const key = el.dataset.range as 'musicVol' | 'sfxVol' | undefined;
+    if (key) {
+      s.settings[key] = Number(el.value);
+      const num = el.parentElement?.querySelector('.volnum');
+      if (num) num.textContent = `${el.value}%`;
+      applyPrefs();
+    }
   });
 
   layer.addEventListener('click', (ev) => {
@@ -301,17 +309,25 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'closeModal': ui.modal = null; break;
       case 'settings': ui.settings = true; ui.confirmNew = false; break;
       case 'pause': ui.pause = true; ui.menu = null; break;
+      case 'optTab': ui.optTab = arg as UI['optTab']; ui.confirmNew = false; break;
+      case 'bigText': s.settings.bigText = arg === 'big'; applyPrefs(); break;
+      case 'joyMode': s.settings.joystick = arg === 'on' ? 'on' : arg === 'off' ? 'off' : 'auto'; applyPrefs(); break;
+      case 'startSpeed': s.settings.startSpeed = (Number(arg) || 1) as Speed; break;
+      case 'replayTut': s.tutorial = 0; ui.settings = false; ui.pause = false; if (!inGame() && s.avatar.name) ui.screen = 'game'; break;
+      case 'fullscreen': void toggleFullscreen(); break;
       case 'resume': ui.pause = false; break;
       case 'saveNow': saveGame(s); saveMeta(meta); ui.toast = { text: es() ? '💾 Partida guardada' : '💾 Game saved', bad: false, until: performance.now() + 2000 }; break;
       case 'quit': ui.pause = false; ui.menu = null; ui.phone = false; if (pcOpen()) stopActivity(s); ui.screen = 'title'; saveMeta(meta); break;
-      case 'continue': ui.screen = 'game'; ui.panel = null; break;
+      case 'continue': ui.screen = 'game'; ui.panel = null; s.settings.speed = s.settings.startSpeed; break;
       case 'titleNew': if (s.avatar.name) ui.panel = 'confirmNew'; else { ui.screen = 'game'; ui.panel = null; } break;
       case 'panel': ui.panel = arg as UI['panel']; break;
       case 'closePanel': ui.panel = null; break;
       case 'confirmNewYes': {
         const lang = L();
+        const keep = { ...s.settings };
         deleteSave();
         s = newGame(undefined, lang);
+        s.settings = { ...keep, speed: keep.startSpeed };
         meta.runs++;
         saveMeta(meta);
         Object.assign(ui, { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, nameDraft: '', game: null, panel: null, screen: 'game' });
@@ -326,16 +342,20 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
       case 'cancelNew': ui.confirmNew = false; break;
       case 'newGame': {
         const lang = L();
+        const keep = { ...s.settings };
         deleteSave();
         s = newGame(undefined, lang);
+        s.settings = { ...keep, speed: keep.startSpeed };
         Object.assign(ui, { tab: 'home', stockId: null, modal: null, settings: false, confirmNew: false, menu: null, nameDraft: '', game: null });
         break;
       }
       case 'restart': {
         const lang = L();
+        const keep = { ...s.settings };
         const avatar = { ...s.avatar };
         deleteSave();
         s = newGame(undefined, lang);
+        s.settings = { ...keep, speed: keep.startSpeed };
         s.avatar = avatar;
         s.tutorial = -1;
         meta.runs++;
@@ -356,6 +376,7 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
         const name = ui.nameDraft.trim();
         if (!name) return run({ ok: false, reason: { es: 'Escribe un nombre.', en: 'Type a name.' } });
         s.avatar.name = name;
+        s.settings.speed = s.settings.startSpeed;
         s.inbox.push({ kind: 'info', title: { es: `¡Hola, ${name}!`, en: `Hi, ${name}!` }, text: {
           es: 'Empiezas con $0, viviendo en casa de tus padres y trabajando de repartidor. Sigue el tutorial de arriba para aprender a jugar. Tu meta: llegar a millonario.',
           en: "You start with $0, living at your parents' and working as a delivery person. Follow the tutorial at the top to learn. Your goal: become a millionaire.",
@@ -1071,20 +1092,53 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
   }
 
   function settingsView() {
-    return `<div class="overlay"><div class="modal" role="dialog" aria-modal="true">
-        <h2>${tx('settings')}</h2>
-        <div class="kv"><span>${tx('language')}</span><span class="btns">
-          <button class="btn sm ${L() === 'es' ? '' : 'ghost'}" data-act="lang" data-arg="es">Español</button>
-          <button class="btn sm ${L() === 'en' ? '' : 'ghost'}" data-act="lang" data-arg="en">English</button></span></div>
-        <div class="kv"><span>${es() ? 'Música' : 'Music'}</span><button class="btn sm ${s.settings.music ? '' : 'ghost'}" data-act="music">${tx(s.settings.music ? 'on' : 'off')}</button></div>
-        <div class="kv"><span>${es() ? 'Sonidos' : 'Sounds'}</span><button class="btn sm ${s.settings.sfx ? '' : 'ghost'}" data-act="sfx">${tx(s.settings.sfx ? 'on' : 'off')}</button></div>
-        <div class="kv"><span>${tx('eduMode')}</span><button class="btn sm ${s.settings.edu ? '' : 'ghost'}" data-act="edu">${tx(s.settings.edu ? 'on' : 'off')}</button></div>
+    const tab = ui.optTab;
+    const T = (id: UI['optTab'], label: string) => `<button class="otab ${tab === id ? 'on' : ''}" data-act="optTab" data-arg="${id}">${label}</button>`;
+    const onoff = (act: string, on: boolean, arg = '') => `<button class="btn sm ${on ? '' : 'ghost'}" data-act="${act}"${arg ? ` data-arg="${arg}"` : ''}>${tx(on ? 'on' : 'off')}</button>`;
+    const choice = (act: string, cur: string, opts: [string, string][]) => `<span class="btns seg">${opts.map(([v, label]) => `<button class="btn sm ${cur === v ? '' : 'ghost'}" data-act="${act}" data-arg="${v}">${label}</button>`).join('')}</span>`;
+    const range = (key: 'musicVol' | 'sfxVol', on: boolean) => `<input type="range" min="0" max="100" step="5" class="vol" data-range="${key}" value="${s.settings[key]}" ${on ? '' : 'disabled'} aria-label="${key}"><b class="volnum">${s.settings[key]}%</b>`;
+    let body = '';
+    if (tab === 'sound') {
+      body = `
+        <div class="kv"><span>${es() ? 'Música' : 'Music'}</span>${onoff('music', s.settings.music)}</div>
+        <div class="vrow">${range('musicVol', s.settings.music)}</div>
+        <div class="kv"><span>${es() ? 'Sonidos' : 'Sounds'}</span>${onoff('sfx', s.settings.sfx)}</div>
+        <div class="vrow">${range('sfxVol', s.settings.sfx)}</div>
+        <p class="muted small">${es() ? 'Cuando cambias de pestaña o de app, el juego se queda en silencio.' : 'The game goes silent when you switch tabs or apps.'}</p>`;
+    } else if (tab === 'screen') {
+      body = `
+        <div class="kv"><span>${es() ? 'Tamaño de letra' : 'Text size'}</span>${choice('bigText', s.settings.bigText ? 'big' : 'normal', [['normal', es() ? 'Normal' : 'Normal'], ['big', es() ? 'Grande' : 'Large']])}</div>
+        <div class="kv"><span>${es() ? 'Joystick en pantalla' : 'On-screen joystick'}</span>${choice('joyMode', s.settings.joystick, [['auto', es() ? 'Auto' : 'Auto'], ['on', es() ? 'Sí' : 'On'], ['off', 'No']])}</div>
+        <div class="kv"><span>${es() ? 'Pantalla completa' : 'Full screen'}</span><button class="btn sm ${document.fullscreenElement ? '' : 'ghost'}" data-act="fullscreen">${document.fullscreenElement ? (es() ? 'Salir' : 'Exit') : (es() ? '⛶ Activar' : '⛶ Turn on')}</button></div>
+        <p class="muted small">${es() ? 'En el celular, la pantalla completa también gira el juego a horizontal (si tu celular lo permite).' : 'On phones, full screen also turns the game sideways (if your phone allows it).'}</p>`;
+    } else if (tab === 'game') {
+      body = `
+        <div class="kv"><span>${tx('language')}</span>${choice('lang', L(), [['es', 'Español'], ['en', 'English']])}</div>
+        <div class="kv"><span>${es() ? 'Velocidad al empezar' : 'Starting speed'}</span>${choice('startSpeed', String(s.settings.startSpeed), [['1', 'x1'], ['2', 'x2'], ['4', 'x4']])}</div>
+        <div class="kv"><span>${tx('eduMode')}</span>${onoff('edu', s.settings.edu)}</div>
+        <p class="muted small">${es() ? 'El modo educativo te explica cada cosa nueva una sola vez. Puedes volver a leerlas en la pestaña Guía.' : 'Learning mode explains each new thing once. Read them again in the Guide tab.'}</p>`;
+    } else if (tab === 'guide') {
+      const got = Object.entries(LESSONS).filter(([k]) => s.learned.includes(k));
+      body = `
+        <button class="btn ghost" data-act="replayTut">🔁 ${es() ? 'Ver el tutorial otra vez' : 'Replay the tutorial'}</button>
+        <h3>${es() ? 'Lo que aprendiste' : 'What you learned'} (${got.length}/${Object.keys(LESSONS).length})</h3>
+        ${got.length ? `<div class="guide">${got.map(([, l]) => `<details><summary>${esc(l.title[L()])}</summary><p>${esc(l.text[L()])}</p></details>`).join('')}</div>`
+          : `<p class="muted small">${es() ? 'Todavía no aprendiste nada nuevo. Los mensajes de "Aprendiste" aparecen aquí cuando salen.' : 'Nothing learned yet. "You learned" messages show up here once they appear.'}</p>`}`;
+    } else {
+      body = `
+        <button class="btn ghost" data-act="saveNow">💾 ${es() ? 'Guardar ahora' : 'Save now'}</button>
+        <p class="muted small">${es() ? 'El juego también se guarda solo cada pocos segundos.' : 'The game also saves itself every few seconds.'}</p>
         ${ui.confirmNew ? `<p class="neg">${tx('newGameConfirm')}</p><div class="btns">
             <button class="btn danger" data-act="newGame">${tx('yesDelete')}</button>
             <button class="btn ghost" data-act="cancelNew">${tx('cancel')}</button></div>`
           : `<button class="btn ghost" data-act="askNew">${tx('newGame')}</button>`}
-        <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar.' : 'Controls: click or tap to walk, WASD or arrows, E to use.'}</p>
-        <p class="muted small">${tx('disclaimer')} · v1.3 · LM3Games</p>
+        <p class="muted small">${es() ? 'Controles: clic o toque para caminar, WASD o flechas, E para usar, Esc para el menú.' : 'Controls: click or tap to walk, WASD or arrows, E to use, Esc for the menu.'}</p>
+        <p class="muted small">${tx('disclaimer')} · v1.4 · LM3Games</p>`;
+    }
+    return `<div class="overlay"><div class="modal opts-modal" role="dialog" aria-modal="true">
+        <h2>${tx('settings')}</h2>
+        <div class="otabs">${T('sound', es() ? '🔊 Sonido' : '🔊 Sound')}${T('screen', es() ? '🖥 Pantalla' : '🖥 Screen')}${T('game', es() ? '🎮 Juego' : '🎮 Game')}${T('guide', es() ? '📘 Guía' : '📘 Guide')}${T('save', es() ? '💾 Partida' : '💾 Save')}</div>
+        <div class="obody">${body}</div>
         <button class="btn" data-act="closeSettings">${tx('close')}</button>
       </div></div>`;
   }
@@ -1199,6 +1253,29 @@ export function startApp(root: HTMLElement, restored?: GameState): () => GameSta
     </div></div>`;
   }
 
+  function applyPrefs() {
+    setVolumes(s.settings.musicVol, s.settings.sfxVol);
+    document.documentElement.classList.toggle('bigtext', !!s.settings.bigText);
+    root.classList.toggle('joy-on', s.settings.joystick === 'on');
+    root.classList.toggle('joy-off', s.settings.joystick === 'off');
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else {
+        await document.documentElement.requestFullscreen();
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        await o.lock?.('landscape').catch(() => undefined);
+      }
+    } catch {
+      ui.toast = { text: es() ? 'Tu navegador no deja usar pantalla completa aquí.' : "Your browser doesn't allow full screen here.", bad: true, until: performance.now() + 2500 };
+    }
+    render();
+  }
+  document.addEventListener('fullscreenchange', () => render());
+
+  applyPrefs();
   document.documentElement.lang = s.settings.lang;
   render();
   requestAnimationFrame(frame);
