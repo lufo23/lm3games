@@ -1300,7 +1300,13 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
   function playerDrawable(s: GameState, act: ActivityKind | undefined): Drawable | null {
     if (act === 'work' || act === 'sleep' || act === 'nap' || act === 'out' || act === 'hospital') return null;
     let px = player.x, py = player.y, sitting = false, left = player.left, facing = player.facing;
-    if (act === 'tv' || act === 'game') { px = 3.55; py = 3; sitting = true; left = true; facing = 'front'; }
+    let lift = 0;
+    if (act === 'tv' || act === 'game') {
+      sitting = true; left = true; facing = 'front';
+      if (s.furniture.sofa === 0) { px = 3.55; py = 3; }
+      // En el sofá: sentado sobre el cojín (24 de alto) mirando hacia la tele.
+      else { px = 3.38; py = 2.68; lift = 16; facing = 'back'; }
+    }
     if (act === 'pet') { facing = 'front'; }
     if (act === 'pc' || act === 'study') { px = 3.6; py = 1.4; sitting = true; left = false; facing = 'back'; }
     if (act === 'study' && player.x >= 9.5 && homeOf(s).places.includes('office')) { px = 11.45; py = 1.55; left = true; facing = 'front'; }
@@ -1315,11 +1321,11 @@ export function createScene(canvas: HTMLCanvasElement, getState: () => GameState
     if (act === 'pet') action = 'wave';
     if (act === 'pc' || act === 'study') action = 'type';
     return {
-      depth: px + py + (sitting ? 0.2 : 0),
+      depth: px + py + (sitting ? 0.2 : 0) + (lift ? 0.5 : 0),
       draw: () => {
         const p = toScreen(px, py);
         g.save();
-        g.translate(p.x, p.y - (act === 'gym' ? 14 * view.scale : 0));
+        g.translate(p.x, p.y - (act === 'gym' ? 14 * view.scale : 0) - lift * view.scale);
         g.scale(view.scale, view.scale);
         drawAvatar(g, s.avatar, 0, 0, { left, facing, step: act === 'gym' ? time * 14 : busy ? 0 : player.step, sitting, action, t: time });
         g.restore();

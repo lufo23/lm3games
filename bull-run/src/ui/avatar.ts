@@ -722,7 +722,7 @@ function cap(g: CanvasRenderingContext2D, c: string, front: boolean) {
   g.stroke();
   g.beginPath();
   if (front) g.roundRect(3, -57, 17, 4, 2);
-  else g.roundRect(-20, -57, 17, 4, 2);
+  else g.roundRect(9, -58, 11, 3.5, 2); // de espaldas: la visera apunta hacia donde mira
   g.fill();
   g.stroke();
   g.fillStyle = 'rgba(255,255,255,0.25)';
