@@ -1,7 +1,8 @@
 // Vida del barrio: tránsito que respeta semáforos, peatones y objetos que salen volando.
 import * as THREE from 'three';
 import { mergeGeometries, paint, rng, type Box } from '../world/builder';
-import { mats } from '../world/materials';
+import { canvasTex, mats, signTex } from '../world/materials';
+import { coOf, type Clue } from '../game/market';
 import { ROADS, signalFor, groundY } from '../world/city';
 import { carGeometry, lightMat, wheelGeometry, type CarType } from './car';
 import { Character, randomLook } from './character';
@@ -104,6 +105,54 @@ export class Peds {
       cur.y += Math.atan2(Math.sin(h - cur.y), Math.cos(h - cur.y)) * (1 - Math.exp(-dt * 8));
       p.c.mode = p.dodge > 0.4 ? 'dodge' : go ? 'walk' : 'idle'; p.c.speed = p.v; p.c.update(dt);
     }
+  }
+}
+
+/** Pistas a la vista: cola de clientes si a la tienda le va bien, persiana cerrada si algo pasa. */
+export class ShopClues {
+  group = new THREE.Group();
+  private people: Character[] = [];
+  private r = rng(int());
+  private sign = signTex('CERRADO', '#c8321f', '#ffffff', 512, 128, 'Disculpe las molestias');
+  set(clues: Clue[]) {
+    this.people.forEach((c) => c.dispose()); this.people = []; this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); this.group.clear();
+    for (const k of clues) {
+      const c = coOf(k.id), nx = Math.sin(c.ry), nz = Math.cos(c.ry), at = (l: number, f: number, y = 0) => new THREE.Vector3(c.x + nx * f + nz * l, y, c.z + nz * f - nx * l);
+      if (k.good) for (let i = 0; i < 7; i++) { const p = new Character(randomLook(this.r)); p.root.position.copy(at(c.w / 2 - 1.6 - i * 0.95, 0.75 + (i % 2) * 0.12)); p.root.rotation.y = c.ry + Math.PI / 2 + (i === 3 ? 1.6 : 0); p.mode = 'idle'; this.people.push(p); this.group.add(p.root); }
+      else {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(c.w - 0.5, 2.7, 0.08), SHUTTER); s.position.copy(at(0, 0.24, 1.35)); s.rotation.y = c.ry; this.group.add(s);
+        const t = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.1), new THREE.MeshBasicMaterial({ map: this.sign, color: '#e8e8e8' })); t.position.copy(at(0, 0.31, 1.5)); t.rotation.y = c.ry; this.group.add(t);
+      }
+    }
+  }
+  update(dt: number, x: number, z: number) { for (const p of this.people) { p.root.visible = Math.hypot(p.root.position.x - x, p.root.position.z - z) < 70; if (p.root.visible) p.update(dt); } }
+}
+const SHUTTER = new THREE.MeshStandardMaterial({ map: canvasTex(64, 128, (c) => { for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? '#8b9299' : '#a9b0b6'; c.fillRect(0, i * 8, 64, 8); } }), roughness: 0.6 });
+const int = () => Math.floor(Math.random() * 1e6);
+
+/** Marcas de llanta y humo al derrapar. */
+export class Skids {
+  group = new THREE.Group();
+  private marks: THREE.InstancedMesh; private puffs: THREE.InstancedMesh; private n = 0; private k = 0; private d = 0;
+  private live: { p: THREE.Vector3; t: number; s: number }[] = Array.from({ length: 26 }, () => ({ p: new THREE.Vector3(), t: 0, s: 1 }));
+  constructor() {
+    const g = new THREE.PlaneGeometry(0.2, 0.62); g.rotateX(-Math.PI / 2);
+    this.marks = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: '#15171a', transparent: true, opacity: 0.5, depthWrite: false }), 360); this.marks.count = 0;
+    this.puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: '#f2f2f2', transparent: true, opacity: 0.42, depthWrite: false }), 26);
+    this.marks.frustumCulled = this.puffs.frustumCulled = false; this.group.add(this.marks, this.puffs);
+  }
+  update(dt: number, on: boolean, x: number, z: number, h: number, v: number) {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+    this.d += v * dt;
+    if (on && this.d > 0.42) {
+      this.d = 0;
+      for (const s of [-0.72, 0.72]) {
+        const px = x - Math.sin(h) * 1.18 + Math.cos(h) * s, pz = z - Math.cos(h) * 1.18 - Math.sin(h) * s, y = groundY(px, pz) + 0.035;
+        this.marks.setMatrixAt(this.n++ % 360, m.compose(new THREE.Vector3(px, y, pz), q.setFromAxisAngle(up, h), one)); this.marks.count = Math.min(360, this.n); this.marks.instanceMatrix.needsUpdate = true;
+        if (Math.random() < 0.6) { const f = this.live[this.k++ % 26]; f.p.set(px, y + 0.2, pz); f.t = 1; f.s = 0.3 + Math.random() * 0.25; }
+      }
+    }
+    this.live.forEach((f, i) => { if (f.t > 0) { f.t -= dt * 1.3; f.p.y += dt * 0.7; } const s = f.t > 0 ? f.s * (1.9 - f.t) * Math.min(1, f.t * 3) : 0; this.puffs.setMatrixAt(i, m.compose(f.p, q.identity(), one.clone().multiplyScalar(s))); }); this.puffs.instanceMatrix.needsUpdate = true;
   }
 }
 

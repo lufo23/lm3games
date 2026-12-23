@@ -212,6 +212,8 @@ export class PlayerCar {
     }
   }
 
+  get drifting() { return this.slip > 1.5 && Math.abs(this.speed) > 3; }
+
   private sync(dt: number) {
     const v = this.speed, acc = dt ? (v - this.lastV) / dt : 0;
     this.lastV = v;

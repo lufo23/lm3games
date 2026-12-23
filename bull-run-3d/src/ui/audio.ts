@@ -91,6 +91,9 @@ function noise(start: number, dur: number, vol: number, out: AudioNode, hp = 200
   src.start(start);
 }
 
+let stepsOn = true;
+export function setSteps(on: boolean) { stepsOn = on; }
+
 export function sfx(name: Sfx) {
   if (!sfxOn) return;
   const c = ensure();
@@ -111,7 +114,7 @@ export function sfx(name: Sfx) {
     case 'door': noise(t, 0.15, 0.3, o, 300); tone(140, t, 0.15, 'sine', 0.3, o); break;
     case 'cash': noise(t, 0.05, 0.3, o, 3000); noise(t + 0.06, 0.04, 0.25, o, 2500); tone(2093, t + 0.1, 0.5, 'sine', 0.18, o); tone(2637, t + 0.1, 0.45, 'sine', 0.12, o); break;
     case 'bell': [523, 1046, 1569, 2093].forEach((f, i) => tone(f, t, 2.2 - i * 0.4, 'sine', 0.22 / (i + 1), o)); tone(523, t + 0.6, 1.6, 'sine', 0.12, o); break;
-    case 'step': noise(t, 0.05, 0.09, o, 500); break;
+    case 'step': if (stepsOn) { tone(105 + Math.random() * 25, t, 0.07, 'sine', 0.045, o, 55); } break;
     case 'jump': tone(300, t, 0.12, 'sine', 0.12, o, 480); break;
     case 'crash': noise(t, 0.3, 0.6, o, 250); tone(110, t, 0.22, 'square', 0.2, o, 50); noise(t + 0.08, 0.35, 0.2, o, 3500); break;
     case 'thud': noise(t, 0.12, 0.35, o, 300); tone(180, t, 0.12, 'triangle', 0.3, o, 80); break;

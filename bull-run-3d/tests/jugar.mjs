@@ -63,10 +63,15 @@ try {
     await run(() => bot.key('KeyE')); let bought = '';
     while (bi < buys.length) { const [tab, i] = buys[bi]; await p.click(`.fac .tabs button:text-is("${tab}")`); await p.click(`.fac .opts button:nth-child(${i + 1})`); if (await p.isDisabled('.fac .go')) break; await p.click('.fac .go'); bought += tab + ' '; bi++; }
     await run(() => bot.s(3)); await snap('fachada'); await p.click('.fac .hd button');
-    await run(() => bot.walk([[-57.9, -40.5], [-57.9, -45], [-57.9, -49], [-57.9, -52.5], [-58.6, -55.6], [-61.2, -55.7]]));
-    s = await run(() => bot.state()); must(s.prompt === 'Dormir', 'Sin cama: ' + JSON.stringify(s)); await run(() => { bot.key('KeyE'); bot.s(1); }); await p.waitForTimeout(3300);
+    await run(() => bot.walk([[-57.9, -40.5], [-57.9, -45], [-57.9, -49], [-57.9, -52.5], [-58.6, -55.6], [-59.6, -56.3]]));
+    s = await run(() => bot.state()); must(s.prompt === 'Invertir en la PC', 'Sin PC: ' + JSON.stringify(s)); await run(() => bot.key('KeyE')); await run(() => bot.s(1));
+    const put = async (name, label) => { const r = p.locator('.pc .list button', { hasText: name }); if (!(await r.count())) return false; await r.click(); const q = p.locator('.pc .side .row').first().locator('button', { hasText: label }); if (await q.isDisabled()) return false; await q.click(); return true; };
+    let inv = ''; for (const [n, l] of d < 3 ? [['Cuenta de ahorro', 'Todo']] : d === 3 ? [['Cuenta de ahorro', '$100']] : [['Fondo', '$100'], ['Café Estrellita', '$20'], ['Plazo fijo', '$20']]) if (await put(n, l)) inv += n + ' ';
+    await snap('pc'); await p.click('.pc .hd button'); must((await run(() => bot.state())).state === 'walk', 'No cerró la PC');
+    await run(() => bot.walk([[-61.2, -55.7]]));
+    s = await run(() => bot.state()); must(s.prompt === 'Dormir', 'Sin cama: ' + JSON.stringify(s)); await run(() => { bot.key('KeyE'); bot.s(1); }); await p.waitForTimeout(3300); if (await p.locator('.card .go').count()) { await snap('amanece'); await p.click('.card .go'); } await run(() => bot.s(0.3));
     const e = await run(() => ({ ...bot.state(), t: bot.t, crashes: bot.crashes })); must(e.day === d + 1, 'No amaneció');
-    console.log(`Día ${d}: ${Math.round(e.t - t0)} s de juego, llegó a las ${arrive} (${Math.round(tA - t0)} s), cobró hasta $${cash}, compró: ${bought || 'nada'}, choques ${e.crashes}`);
+    console.log(`Día ${d}: ${Math.round(e.t - t0)} s de juego, llegó a las ${arrive} (${Math.round(tA - t0)} s), cobró hasta $${cash}, compró: ${bought || 'nada'}, invirtió: ${inv || 'nada'} (total ${await run(() => { const m = bull.game.save.market; return Math.round(m.ahorro + m.term.reduce((a, t) => a + t.amount, 0) + Object.keys(m.units).reduce((a, k) => a + m.units[k] * m.price[k], 0)); })}), choques ${e.crashes}`);
   }
   must(!errors.length, errors.join('; ')); console.log('OK');
 } catch (e) { console.log('FALLO:', e.message, errors.join('; ')); await snap('fallo'); process.exitCode = 1; }

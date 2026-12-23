@@ -11,7 +11,7 @@ const clockText = (h: number) => { const m = Math.floor((h % 1) * 60 / 5) * 5, h
 
 export class Hud {
   private goal = el('div', 'goal', '<b></b><span></span>');
-  private money = el('div', 'money', '<div class="num"></div><p></p>');
+  private money = el('div', 'money', '<div class="num"></div><p></p><p></p>');
   private speed = el('div', 'speed', '<div class="num"></div><span>km/h</span>');
   private prompt = el('div', 'prompt', '<kbd>E</kbd><span></span>');
   private help = el('div', 'help');
@@ -29,9 +29,9 @@ export class Hud {
 
   visible(on: boolean) { for (const e of [this.goal, this.money, this.map, this.help]) e.hidden = !on; if (!on) this.speed.hidden = this.prompt.hidden = true; }
   setGoal(a: string, b: string) { this.text(this.goal.children[0], 'g', a); this.text(this.goal.children[1], 'g2', b); }
-  setMoney(cash: number, day: number, hour: number, dt: number) {
+  setMoney(cash: number, inv: number, day: number, hour: number, dt: number) {
     const d = cash - this.shown; this.shown = Math.abs(d) < 1 ? cash : this.shown + d * Math.min(1, dt * 7);
-    this.text(this.money.children[0], 'm', money(this.shown)); this.text(this.money.children[1], 'd', `Día ${day}, ${clockText(hour)}`);
+    this.text(this.money.children[0], 'm', money(this.shown)); this.text(this.money.children[1], 'i', inv > 0.5 ? `Invertido ${money(inv)}` : ''); this.text(this.money.children[2], 'd', `Día ${day}, ${clockText(hour)}`);
   }
   setSpeed(v: number | null) { this.speed.hidden = v === null; if (v !== null) this.text(this.speed.children[0], 's', String(Math.round(v))); }
   setPrompt(t: string | null) { this.prompt.hidden = !t; if (t) this.text(this.prompt.children[1], 'p', t); }
@@ -54,7 +54,7 @@ export class Hud {
     for (const b of boxes) if (b.y1 > 2.6 && b.y0 < 1 && (b.x1 - b.x0) > 5 && (b.z1 - b.z0) > 5 && b.x1 - b.x0 < 60 && b.z1 - b.z0 < 60) { g.fillStyle = b.y1 > 15 ? '#8d97a8' : '#c08a68'; g.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * 2, (b.z1 - b.z0) * 2); }
   }
   /** yaw = hacia dónde mira la cámara: eso queda arriba. */
-  drawMap(px: number, pz: number, yaw: number, head: number, path: [number, number][], marks: { x: number; z: number; c: string }[], home: [number, number], office: [number, number]) {
+  drawMap(px: number, pz: number, yaw: number, head: number, path: [number, number][], marks: { x: number; z: number; c: string }[], home: [number, number], office: [number, number], alerts: [number, number][]) {
     const g = this.map.getContext('2d')!, S = 352, z = 1.75, P = (v: number) => (v + 150) * 2;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#7fbf5e'; g.fillRect(0, 0, S, S); g.save();
     g.translate(S / 2, S / 2 + 34); g.rotate(yaw + Math.PI); g.scale(z, z); g.translate(-P(px), -P(pz)); g.drawImage(this.base, 0, 0);
@@ -65,6 +65,7 @@ export class Hud {
       const a = yaw + Math.PI, dx = (x - px) * 2 * z, dy = (zz - pz) * 2 * z; let sx = dx * Math.cos(a) - dy * Math.sin(a), sy = dx * Math.sin(a) + dy * Math.cos(a) + 34; const q = Math.hypot(sx, sy); if (q > 150) { sx *= 150 / q; sy *= 150 / q; }
       g.fillStyle = c; g.beginPath(); g.arc(S / 2 + sx, S / 2 + sy, 20, 0, 7); g.fill(); g.strokeStyle = '#0b2621'; g.lineWidth = 4; g.stroke(); g.fillStyle = '#0b2621'; g.font = '900 22px Nunito,Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, S / 2 + sx, S / 2 + sy + 1);
     };
+    for (const a of alerts) icon(a[0], a[1], '#ff8a5c', '!');
     icon(home[0], home[1], '#ffcf4a', 'C'); icon(office[0], office[1], '#7df0b2', 'T');
     g.translate(S / 2, S / 2 + 34); g.rotate(yaw + Math.PI - head + Math.PI); g.fillStyle = '#fff'; g.strokeStyle = '#0b2621'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, -19); g.lineTo(13, 14); g.lineTo(0, 6); g.lineTo(-13, 14); g.closePath(); g.fill(); g.stroke();
   }
