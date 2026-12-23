@@ -145,13 +145,19 @@ export class PlayerCar {
   private lastV = 0;
   maxSpeed = 18;
 
-  constructor(type: CarType, color: string, old: boolean) {
+  acc = 8.2; grip = 7.5; stop = 19;
+
+  constructor(type: CarType, color: string, old: boolean) { this.spec = SPEC[type]; this.root.add(this.tilt); this.dress(type, color, old); }
+
+  /** Cambia de modelo o color sin mover el auto de su sitio. */
+  dress(type: CarType, color: string, old: boolean) {
+    for (const o of [...this.tilt.children, ...this.wheels.map((w) => w.spin)]) (o as THREE.Mesh).geometry.dispose();
+    this.tilt.clear(); this.wheels.forEach((w) => this.root.remove(w.steer)); this.wheels = [];
     const g = carGeometry(type, color, { old });
     this.spec = g.spec;
     for (const [geo, m] of [[g.paint, mats.gloss], [g.dark, mats.gloss], [g.lights, lightMat]] as const) {
       const me = new THREE.Mesh(geo, m); me.castShadow = m !== lightMat; me.receiveShadow = true; this.tilt.add(me);
     }
-    this.root.add(this.tilt);
     const wg = wheelGeometry(g.spec.wheel, old ? '#9a8f80' : '#d5d9de');
     for (const z of [g.spec.axF, g.spec.axR]) for (const s of [1, -1]) {
       const st = new THREE.Group(); st.position.set(s * (g.spec.W / 2 - 0.1), g.spec.wheel, z);
@@ -167,20 +173,21 @@ export class PlayerCar {
   update(dt: number, inp: CarInput, boxes: Box[], groundY: (x: number, z: number) => number) {
     const fx = Math.sin(this.h), fz = Math.cos(this.h);
     let v = this.speed, lat = this.vel.x * fz - this.vel.y * fx; // lat: hacia la izquierda del auto
-    if (inp.gas > 0) v += (v < 0 ? 17 : 7.2 * (1 - Math.max(0, v) / this.maxSpeed)) * inp.gas * dt;
-    else if (inp.gas < 0) v += (v > 0.3 ? -17 : v > -6 ? -5 : 0) * dt;
-    else v -= Math.sign(v) * Math.min(Math.abs(v), 2.6 * dt);
+    if (inp.gas > 0) v += (v < 0 ? this.stop : this.acc * (1 - Math.max(0, v) / this.maxSpeed)) * inp.gas * dt;
+    else if (inp.gas < 0) v += (v > 0.3 ? -this.stop : v > -6.5 ? -6 : 0) * dt;
+    else v -= Math.sign(v) * Math.min(Math.abs(v), 3.2 * dt);
     if (inp.brake) v -= Math.sign(v) * Math.min(Math.abs(v), 9 * dt);
-    const lim = THREE.MathUtils.lerp(0.62, 0.17, Math.min(1, Math.abs(v) / 17));
-    this.steer += (inp.steer * lim - this.steer) * (1 - Math.exp(-dt * 8));
+    const lim = THREE.MathUtils.lerp(0.66, 0.15 + this.grip * 0.006, Math.min(1, Math.abs(v) / 18));
+    // Entra suave en la curva y endereza rápido al soltar
+    this.steer += (inp.steer * lim - this.steer) * (1 - Math.exp(-dt * (inp.steer ? 7 : 15)));
     const yaw = (v * Math.tan(this.steer)) / 2.5 * (inp.brake && Math.abs(v) > 5 ? 1.7 : 1);
     this.h += yaw * dt;
-    lat *= Math.exp(-dt * (inp.brake ? 1.8 : 7.5));
+    lat *= Math.exp(-dt * (inp.brake ? 1.8 : this.grip));
     // La velocidad conserva su dirección y las llantas la van girando: así derrapa.
     const nfx = Math.sin(this.h), nfz = Math.cos(this.h);
     const wx = fx * v + fz * lat, wz = fz * v - fx * lat;
     const nv = wx * nfx + wz * nfz; let nl = wx * nfz - wz * nfx;
-    nl *= Math.exp(-dt * (inp.brake ? 1.8 : 7.5));
+    nl *= Math.exp(-dt * (inp.brake ? 1.8 : this.grip));
     const keep = Math.sign(nv || 1) * Math.min(Math.abs(v), Math.hypot(nv, nl * 0.6));
     this.vel.set(nfx * keep + nfz * nl, nfz * keep - nfx * nl);
     this.slip = Math.abs(nl);
@@ -205,8 +212,9 @@ export class PlayerCar {
     const vn = this.vel.x * nx + this.vel.y * nz;
     if (vn < 0) {
       this.impact = Math.max(this.impact, -vn);
-      this.vel.x -= nx * vn * 1.25; this.vel.y -= nz * vn * 1.25;
-      this.vel.multiplyScalar(0.94);
+      // Resbala por la pared en vez de rebotar y quedarse trabado
+      this.vel.x -= nx * vn * 1.08; this.vel.y -= nz * vn * 1.08;
+      this.vel.multiplyScalar(0.985);
       const side = nx * Math.cos(this.h) - nz * Math.sin(this.h);
       this.h += side * Math.sign(off) * Math.min(0.05, -vn * 0.007);
     }

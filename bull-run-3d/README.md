@@ -1,6 +1,6 @@
 # Bull Run 3D (prueba)
 
-Prueba corta en tercera persona: sales de tu casa, manejas a la oficina, asesoras clientes, cobras, cambias la fachada, inviertes desde la PC de tu casa y duermes. Vive aparte del juego actual (`bull-run/`, rama `bull-run-vida`).
+Prueba corta en tercera persona: sales de tu casa, manejas a la oficina, asesoras clientes, cobras, cambias la fachada, inviertes desde la PC de tu casa y duermes. En la calle hay repartos, una carrera contra el tiempo y autos en venta en Voltio Motors. Vive aparte del juego actual (`bull-run/`, rama `bull-run-vida`).
 
 - `npm install`, `npm run dev` para jugar en local; `npm run build` genera un solo HTML en `dist/`.
 - `npm test` hace que un robot juegue días completos con las teclas (necesita Playwright y un build previo).

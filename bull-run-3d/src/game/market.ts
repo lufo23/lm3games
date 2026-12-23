@@ -40,6 +40,11 @@ export const worth = (m: Market, id: AssetId) => (m.units[id] ?? 0) * m.price[id
 export const assets = (m: Market) => (Object.keys(m.units) as AssetId[]).filter((k) => (m.units[k] ?? 0) > 0);
 export const inTerm = (m: Market) => m.term.reduce((a, t) => a + t.amount, 0);
 export const invested = (m: Market) => m.ahorro + inTerm(m) + assets(m).reduce((a, k) => a + worth(m, k), 0);
+/** En qué suelen convertirse $100 después de una noche (dos de cada tres noches). */
+export function usual(id: AssetId): [number, number] {
+  const own = id === 'fondo' ? Math.sqrt(COMPANIES.reduce((a, c) => a + c.sd * c.sd, 0)) / COMPANIES.length : coOf(id).sd, sd = Math.hypot(MKT, own);
+  return [Math.round(100 * (1 + MEAN - sd)), Math.round(100 * (1 + MEAN + sd))];
+}
 /** Lo siguiente se muestra recién cuando ya entendiste lo anterior. */
 export const canFund = (m: Market) => m.ahorro >= 100 || m.heldFund > 0 || worth(m, 'fondo') > 0;
 export const canCompanies = (m: Market) => m.heldFund >= 1;
