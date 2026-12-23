@@ -117,10 +117,12 @@ export class Game {
   private rate(n: number) { const s = this.save; s.stars = THREE.MathUtils.clamp(s.stars + (n - s.stars) * 0.2, 1, 5); }
 
   // ---------- Pedidos ----------
+  /** El reloj aprieta un poco más cada día; el primer pedido de todos es más suave. */
+  private get rush() { const s = this.save; return s.orders ? Math.max(0.8, 1 - (s.day - 1) * 0.03) : 1.25; }
   /** Pedido con una ruta de entre lo y hi metros. */
   private makeOrder(rest = pick(RESTS), drop?: Drop, lo = 230, hi = 700): Order {
     const all = DROPS.map((d) => ({ d, m: pathLen(route(rest.x, rest.z, d.x, d.z)) })), ok = all.filter((q) => q.m >= lo && q.m <= hi), q = drop ? all.find((a) => a.d === drop)! : pick(ok.length ? ok : all.filter((a) => a.m > 200));
-    const m = q.m, o: Order = { rest, food: pick(rest.foods), drop: q.d, client: pick(CLIENTS), pay: Math.round((3.6 + m * 0.02 + Math.random() * 1.4) * 10) / 10, limit: 22 + m / 4.2, wait: 60, t: 0, m, got: false, state: 100, bites: 0, seen: 0, reds: 0, moved: false, trick: this.save.orders > 2 && Math.random() < 0.16 }; return o;
+    const m = q.m, o: Order = { rest, food: pick(rest.foods), drop: q.d, client: pick(CLIENTS), pay: Math.round((3.6 + m * 0.02 + Math.random() * 1.4) * 10) / 10, limit: (15 + m / 5.3) * this.rush, wait: 60, t: 0, m, got: false, state: 100, bites: 0, seen: 0, reds: 0, moved: false, trick: this.save.orders > 2 && Math.random() < 0.16 }; return o;
   }
   private toRest(r: Rest) { return pathLen(route(this.moto.pos.x, this.moto.pos.z, r.x, r.z)); }
   offer() {
@@ -128,7 +130,7 @@ export class Game {
     this.offers = [this.makeOrder(by[0].r, undefined, 220, 360), this.makeOrder(by[1].r, undefined, 390, 680)].sort(() => Math.random() - 0.5); const p = (this.offerEl = el('div', 'offer', '<h3>Elige un pedido</h3>'));
     this.offers.forEach((o, i) => { const e = el('button', '', `<b>${o.rest.name}</b><strong>${soles(o.pay)}</strong><small>${TOUCH ? '' : `Tecla ${i + 1}. `}Hasta ${district(o.drop.x, o.drop.z)}, ${Math.round(o.m / 10) * 10} m en ${Math.round(o.limit)} s</small>`, p); e.onclick = () => this.accept(o); }); sfx('msg');
   }
-  accept(o: Order) { this.offerEl?.remove(); this.offerEl = undefined; this.offers = []; this.order = o; o.wait = 24 + this.toRest(o.rest) / 4.2; o.t = 0; this.lastStars = 5; this.pathT = 0; this.police.follow((o.rest.x + o.drop.x) / 2, (o.rest.z + o.drop.z) / 2); sfx('good'); }
+  accept(o: Order) { this.offerEl?.remove(); this.offerEl = undefined; this.offers = []; this.order = o; o.wait = (18 + this.toRest(o.rest) / 5) * this.rush; o.t = 0; this.lastStars = 5; this.pathT = 0; this.police.follow((o.rest.x + o.drop.x) / 2, (o.rest.z + o.drop.z) / 2); sfx('good'); }
   private pickUp(o: Order) {
     o.got = true; o.t = 0; this.pathT = 0; this.lastStars = 5; sfx('success'); this.hud.toast(`Llevas: ${o.food.name}. ¡Corre a ${district(o.drop.x, o.drop.z)}!`, 2.8); this.spawnClient(o);
   }
@@ -156,7 +158,7 @@ export class Game {
     o.t += dt; const n = starsAt(o.t / o.limit); if (n < this.lastStars) { this.lastStars = n; sfx('bad'); this.hud.dropStar(); } if (o.t >= o.limit) { if (!this.police.chaser) { this.fail(o); return; } o.t = o.limit; } else this.countdown(o.limit - o.t, dt);
     if (o.trick && !o.moved && d(o.drop.x, o.drop.z) < 16) {
       // El clásico "ay, no, estoy a la vuelta"
-      o.moved = true; const alt = DROPS.filter((q) => q !== o.drop && Math.hypot(q.x - o.drop.x, q.z - o.drop.z) < 95), from = o.drop; o.drop = pick(alt); o.limit += 10 + pathLen(route(from.x, from.z, o.drop.x, o.drop.z)) / 5; this.spawnClient(o); this.pathT = 0; this.feel(-18); sfx('msg'); this.hud.toast(`${o.client.name}: "Ay, no, di mal la dirección. Estoy en ${o.drop.name}".`, 5); return;
+      o.moved = true; const alt = DROPS.filter((q) => q !== o.drop && Math.hypot(q.x - o.drop.x, q.z - o.drop.z) < 95), from = o.drop; o.drop = pick(alt); o.limit += 8 + pathLen(route(from.x, from.z, o.drop.x, o.drop.z)) / 5; this.spawnClient(o); this.pathT = 0; this.feel(-18); sfx('msg'); this.hud.toast(`${o.client.name}: "Ay, no, di mal la dirección. Estoy en ${o.drop.name}".`, 5); return;
     }
     if (d(o.drop.x, o.drop.z) < 3.9 && slow && !this.police.chaser) this.deliver(o);
   }

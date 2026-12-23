@@ -4,7 +4,7 @@ import { mergeGeometries, paint, type Box } from '../world/builder';
 import { canvasTex, mats } from '../world/materials';
 import { circleBox, lightMat } from './car';
 import { rampY } from '../world/grid';
-import { BRAND } from '../brand';
+import { BRAND, drawLogo } from '../brand';
 import { Character, type Look } from './character';
 
 export const R = 0.31; // radio de la llanta
@@ -74,10 +74,7 @@ function steering(level: number) {
   return { solid: mergeGeometries(p, false)!, lights: mergeGeometries(li, false)! };
 }
 
-const logo = canvasTex(256, 256, (c) => {
-  c.fillStyle = BRAND.main; c.fillRect(0, 0, 256, 256); c.fillStyle = BRAND.ink; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 92px "Arial Black", Arial, sans-serif';
-  c.save(); c.translate(128, 128); c.rotate(-0.1); c.lineWidth = 16; c.lineJoin = 'round'; c.strokeStyle = BRAND.edge; for (const [t, y] of [[BRAND.lines[0], -40], [BRAND.lines[1], 44]] as const) { if (t.length > 4) c.font = '900 52px "Arial Black", Arial, sans-serif'; c.strokeText(t, 0, y); c.fillText(t, 0, y); } c.restore();
-}, false);
+const logo = canvasTex(320, 256, drawLogo, false);
 const logoMat = new THREE.MeshStandardMaterial({ map: logo, roughness: 0.7 });
 
 function bagMesh(level: number) {
@@ -86,7 +83,7 @@ function bagMesh(level: number) {
   if (!level) p.push(box(w + 0.012, 0.055, d * 0.5, 0, -0.18, -d * 0.26, '#c7ccd1'), box(0.045, h * 0.8, 0.012, -w * 0.45, 0, -d / 2 - 0.006, '#c7ccd1'), box(0.13, 0.1, 0.014, w * 0.34, h * 0.24, -d / 2 - 0.004, '#c99a62'), box(w * 0.9, 0.02, d * 0.9, 0.02, h / 2 + 0.02, 0.01, BRAND.worn, 0.1));
   if (level === 2) p.push(box(w + 0.015, 0.03, d + 0.015, 0, -h / 2 + 0.07, 0, '#f4f4f4'));
   const m = new THREE.Mesh(mergeGeometries(p, false)!, mats.matte); m.castShadow = true; g.add(m);
-  const l = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.86, h * 0.72), logoMat); l.position.set(0, -0.03, -d / 2 - (level ? 0.004 : 0.002)); l.rotation.y = Math.PI; g.add(l);
+  const l = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.9, h * 0.76), logoMat); l.position.set(0, -0.03, -d / 2 - (level ? 0.004 : 0.002)); l.rotation.y = Math.PI; g.add(l);
   if (level === 2) { const n = new THREE.Mesh(mergeGeometries([box(w * 0.94, 0.025, 0.01, 0, h * 0.4, -d / 2 - 0.012, '#d6ff3f'), box(w * 0.94, 0.025, 0.01, 0, -h * 0.44, -d / 2 - 0.012, '#d6ff3f')], false)!, mats.neon); g.add(n); }
   g.position.set(0, 0.3, -0.15 - d / 2); if (!level) g.rotation.z = 0.06;
   return g;
