@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, paint, rng } from '../world/builder';
 import { mats } from '../world/materials';
-import { onRoad, ROADS, route } from '../world/city';
+import { hasSignal, onRoad, route, RX, RZ, TRAIN_X } from '../world/grid';
 import { carGeometry, lightMat, wheelGeometry } from './car';
 import { Character, SKINS } from './character';
 
@@ -34,17 +34,18 @@ export class Police {
     }
   }
 
-  /** Reparte los patrulleros en cruces distintos, lejos de (ax, az). */
+  /** Reparte los patrulleros en cruces distintos, a entre 45 y 150 m de (ax, az). */
   post(count: number, ax: number, az: number) {
-    const spots: [number, number][] = []; for (const i of [0, 1, 2, 3]) for (const j of [0, 1, 2, 3]) if (!((i === 0 || i === 3) && (j === 0 || j === 3))) spots.push([i, j]);
-    spots.sort(() => Math.random() - 0.5); const used: [number, number][] = [];
-    this.units.forEach((u, k) => {
-      if (k >= count) { this.hide(u); return; }
-      const q = spots.find(([i, j]) => !used.some(([a, b]) => Math.abs(a - i) + Math.abs(b - j) < 2) && Math.hypot(ROADS[i] - ax, ROADS[j] - az) > 40) ?? spots[k]; used.push(q); this.station(u, q);
-    });
+    const used: [number, number][] = []; this.units.forEach((u, k) => { if (u === this.chaser) return; if (k >= count) { this.hide(u); return; } const q = this.free(ax, az, used); used.push(q); this.station(u, q); });
   }
+  private free(ax: number, az: number, used: [number, number][]): [number, number] {
+    const all: [number, number][] = []; RX.forEach((x, i) => RZ.forEach((z, j) => { const d = Math.hypot(x - ax, z - az); if (hasSignal(i, j) && d > 45 && d < 150 && !used.some(([a, b]) => Math.abs(a - i) + Math.abs(b - j) < 2)) all.push([i, j]); }));
+    return all[Math.floor(Math.random() * all.length)] ?? [3, 3];
+  }
+  /** Los que quedaron lejos se mudan cerca de la nueva ruta. */
+  follow(ax: number, az: number) { const at = (u: Unit): [number, number] => [RX.indexOf(u.cross[0]), RZ.indexOf(u.cross[1])]; for (const u of this.units) if (u.mode === 'idle' && Math.hypot(u.x - ax, u.z - az) > 170) this.station(u, this.free(ax, az, this.units.filter((o) => o.mode === 'idle' && o !== u).map(at))); }
   private station(u: Unit, [i, j]: [number, number]) {
-    const x = ROADS[i], z = ROADS[j], sx = i === 0 ? 1 : i === 3 ? -1 : Math.random() < 0.5 ? 1 : -1, sz = j === 0 ? 1 : j === 3 ? -1 : Math.random() < 0.5 ? 1 : -1;
+    const x = RX[i], z = RZ[j], sx = i === 0 ? 1 : i === RX.length - 1 ? -1 : Math.random() < 0.5 ? 1 : -1, sz = j === 0 ? 1 : j === RZ.length - 1 ? -1 : Math.random() < 0.5 ? 1 : -1;
     u.cross = [x, z]; u.home = [x + sx * 8.7, z + sz * 8.7, Math.atan2(sx, -sz)]; [u.x, u.z, u.h] = u.home; u.v = 0; u.mode = 'idle'; u.mesh.visible = u.man.root.visible = true; u.siren.visible = false;
     u.man.root.position.set(x + sx * 7.1, 0, z + sz * 7.1); u.man.root.rotation.y = Math.atan2(-sx, -sz); u.man.mode = 'stand';
   }
@@ -63,7 +64,7 @@ export class Police {
       this.time += dt; this.pathT -= dt; const d = Math.hypot(px - u.x, pz - u.z), road = onRoad(px, pz);
       if (this.pathT < 0) { this.pathT = 0.3; this.path = route(u.x, u.z, px, pz).slice(1); if (d < 20 && road) this.path = [[px, pz]]; }
       while (this.path.length > 1 && Math.hypot(this.path[0][0] - u.x, this.path[0][1] - u.z) < 5) this.path.shift();
-      const [tx, tz] = this.path[0] ?? [px, pz], e = angle(Math.atan2(tx - u.x, tz - u.z) - u.h), td = Math.hypot(tx - u.x, tz - u.z);
+      const [t0, tz] = this.path[0] ?? [px, pz], tx = Math.abs(t0 - TRAIN_X) < 1.5 && Math.abs(tz - u.z) > 8 ? TRAIN_X + (tz > u.z ? -3 : 3) : t0, e = angle(Math.atan2(tx - u.x, tz - u.z) - u.h), td = Math.hypot(tx - u.x, tz - u.z);
       const top = this.time < 1.8 ? 0 : Math.min(speed, Math.abs(e) > 0.5 ? 5.5 : td < 4 ? td * 1.5 : 99); u.v += THREE.MathUtils.clamp(top - u.v, -18 * dt, 7.5 * dt);
       u.h += THREE.MathUtils.clamp(e, -3.4 * dt, 3.4 * dt) * Math.min(1, u.v / 3); u.x += Math.sin(u.h) * u.v * dt; u.z += Math.cos(u.h) * u.v * dt;
       u.siren.visible = true; (u.siren.material as THREE.MeshBasicMaterial).color.set(Math.floor(this.t * 6) % 2 ? '#ff2b2b' : '#2b62ff');

@@ -2,16 +2,15 @@
 import * as THREE from 'three';
 import { mergeGeometries, paint, rng, type Box } from '../world/builder';
 import { mats } from '../world/materials';
-import { ROADS, hasSignal, signalFor, groundY } from '../world/city';
-import { carGeometry, lightMat, wheelGeometry, type CarType } from './car';
+import { BX, BZ, groundY, hasSignal, inGrid, RX, RZ, signalFor } from '../world/grid';
+import { kinds, vehicleMesh, type Kind } from './vehicles';
 import { Character, randomLook } from './character';
 
 interface Seg { p: [number, number][]; len: number; dir: number; to: [number, number]; stop: boolean; ns: boolean }
 const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // sur, este, norte, oeste
-const ok = (i: number, j: number) => i >= 0 && i < 4 && j >= 0 && j < 4;
 
 function straight(i: number, j: number, d: number): Seg {
-  const [dx, dz] = DIRS[d], x = ROADS[i], z = ROADS[j], rx = -dz * 3, rz = dx * 3; // derecha del sentido de marcha
+  const [dx, dz] = DIRS[d], x = RX[i], z = RZ[j], rx = -dz * 3, rz = dx * 3; // derecha del sentido de marcha
   const a: [number, number] = [x + dx * 9 + rx, z + dz * 9 + rz], b: [number, number] = [x + dx * 55 + rx, z + dz * 55 + rz];
   const ni = i + dx, nj = j + dz;
   return { p: [a, b], len: 46, dir: d, to: [ni, nj], stop: hasSignal(ni, nj), ns: dz !== 0 };
@@ -24,54 +23,57 @@ function turn(from: Seg, d: number): Seg {
   return { p, len, dir: d, to: from.to, stop: false, ns: false };
 }
 
-export interface TCar { x: number; z: number; h: number; v: number; seg: Seg; s: number; stuck: number; ghost: number; honk: number; mesh: THREE.Group; turning: boolean; cruise: number; L: number; combi: boolean; halt: number }
+export interface TCar { x: number; z: number; h: number; v: number; seg: Seg; s: number; stuck: number; ghost: number; honk: number; mesh: THREE.Group; turning: boolean; cruise: number; k: Kind; halt: number; /** Ya te contó como "pegadito". */ close: number }
 
 export class Traffic {
   cars: TCar[] = [];
   group = new THREE.Group();
-  private r = rng(9);
+  private r = rng(9); private segs: Seg[] = []; private check = 0;
 
   constructor(n: number) {
-    const kinds: [CarType, string, { taxi?: boolean; combi?: string }][] = [['sedan', '#ffd23f', { taxi: true }], ['van', '#ffffff', { combi: '#d8302a' }], ['hatch', '#ffffff', {}], ['suv', '#2f6fb0', {}], ['van', '#f4f1e4', { combi: '#1f8a4c' }], ['sedan', '#c8402f', {}], ['hatch', '#3aa676', {}], ['van', '#ffffff', { combi: '#2f5fb8' }], ['sedan', '#ffd23f', { taxi: true }], ['suv', '#3a3f46', {}], ['sedan', '#8fb7c9', {}], ['van', '#fff6d8', { combi: '#e07a1f' }]];
-    const used = new Set<string>();
+    const all = kinds();
+    for (let i = 0; i < RX.length; i++) for (let j = 0; j < RZ.length; j++) for (let d = 0; d < 4; d++) if (inGrid(i + DIRS[d][0], j + DIRS[d][1])) this.segs.push(straight(i, j, d));
     for (let i = 0; i < n; i++) {
-      const [t, c, o] = kinds[i % kinds.length], g = carGeometry(t, c, o), m = new THREE.Group();
-      const wg = wheelGeometry(g.spec.wheel), ws = [g.spec.axF, g.spec.axR].flatMap((z) => [1, -1].map((s) => { const w = wg.clone(); w.translate(s * (g.spec.W / 2 - 0.1), g.spec.wheel, z); return w; }));
-      const body = new THREE.Mesh(mergeGeometries([g.paint, g.dark, ...ws].map(norm), false)!, mats.gloss); body.castShadow = body.receiveShadow = true;
-      m.add(body, new THREE.Mesh(g.lights, lightMat)); this.group.add(m);
-      let a = 0, b = 0, d = 0, key = '';
-      do { a = Math.floor(this.r() * 4); b = Math.floor(this.r() * 4); d = Math.floor(this.r() * 4); key = [a, b, d].join(); } while (!ok(a + DIRS[d][0], b + DIRS[d][1]) || used.has(key));
-      used.add(key);
-      this.cars.push({ x: 0, z: 0, h: 0, v: 6, seg: straight(a, b, d), s: this.r() * 30, stuck: 0, ghost: 0, honk: 0, mesh: m, turning: false, cruise: 8 + this.r() * 3, L: g.spec.L, combi: !!o.combi, halt: 6 + this.r() * 14 });
+      const k = all[i % all.length], m = vehicleMesh(k); this.group.add(m);
+      this.cars.push({ x: 1e4, z: 1e4, h: 0, v: 6, seg: this.segs[0], s: 0, stuck: 0, ghost: 0, honk: 0, mesh: m, turning: false, cruise: k.cruise * (0.88 + this.r() * 0.3), k, halt: 6 + this.r() * 14, close: 0 });
     }
-    this.cars.forEach((c) => this.place(c));
+  }
+  /** Reparte los vehículos alrededor del jugador, para que siempre haya tránsito cerca. */
+  scatter(px: number, pz: number) { for (const c of this.cars) { c.x = c.z = 1e4; } for (const c of this.cars) this.spawn(c, px, pz, 20, 125, 0, 0); }
+  private spawn(c: TCar, px: number, pz: number, min: number, max: number, fx: number, fz: number) {
+    for (let t = 0; t < 40; t++) {
+      const q = this.segs[Math.floor(this.r() * this.segs.length)], s = 3 + this.r() * 38, [a, b] = q.p, x = a[0] + ((b[0] - a[0]) * s) / q.len, z = a[1] + ((b[1] - a[1]) * s) / q.len, d = Math.hypot(x - px, z - pz);
+      if (d < min || d > max || (t < 25 && (x - px) * fx + (z - pz) * fz > 30 && d < max * 0.8) || this.cars.some((o) => o !== c && Math.hypot(o.x - x, o.z - z) < 6 + (o.k.L + c.k.L) / 2)) continue;
+      c.seg = q; c.s = s; c.turning = false; c.v = 5; c.stuck = c.ghost = 0; c.h = Math.atan2(b[0] - a[0], b[1] - a[1]); this.place(c); return;
+    }
   }
 
   private place(c: TCar) {
     let s = c.s; const p = c.seg.p;
-    for (let i = 1; i < p.length; i++) { const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (s <= l || i === p.length - 1) { const t = s / l; c.x = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t; c.z = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t; const h = Math.atan2(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); c.h += Math.atan2(Math.sin(h - c.h), Math.cos(h - c.h)) * (c.turning ? 0.25 : 0.4); break; } s -= l; }
-    c.mesh.position.set(c.x, -0.12, c.z); c.mesh.rotation.y = c.h;
+    for (let i = 1; i < p.length; i++) { const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (s <= l || i === p.length - 1) { const t = s / l, dx = (p[i][0] - p[i - 1][0]) / l, dz = (p[i][1] - p[i - 1][1]) / l, h = Math.atan2(dx, dz); c.x = p[i - 1][0] + dx * l * t - dz * c.k.side; c.z = p[i - 1][1] + dz * l * t + dx * c.k.side; c.h += Math.atan2(Math.sin(h - c.h), Math.cos(h - c.h)) * (c.turning ? (c.k.type === 'bus' ? 0.14 : 0.25) : 0.4); break; } s -= l; }
+    c.mesh.position.set(c.x, -0.12, c.z); c.mesh.rotation.set(0, c.h, c.k.type === 'moto' && c.turning ? 0.12 : 0);
   }
 
-  /** obst: jugador y su auto. */
-  update(dt: number, clock: number, obst: { x: number; z: number; r: number }[], onHonk: (c: TCar) => void) {
+  /** obst: jugador y patrullero. */
+  update(dt: number, clock: number, obst: { x: number; z: number; r: number }[], yaw: number, view: number, onHonk: (c: TCar) => void) {
+    const P = obst[0]; if ((this.check -= dt) < 0) { this.check = 0.4; for (const c of this.cars) if (Math.hypot(c.x - P.x, c.z - P.z) > view * 0.95) this.spawn(c, P.x, P.z, view * 0.5, view * 0.92, Math.sin(yaw), Math.cos(yaw)); }
     for (const c of this.cars) {
-      let target = c.turning ? 5.5 : c.cruise; const left = c.seg.len - c.s, fx = Math.sin(c.h), fz = Math.cos(c.h);
-      if (c.seg.stop && signalFor(c.seg.ns, clock) !== 2 && left < 16 && left > 0.3) target = Math.min(target, Math.max(0, (left - 1) * 0.9));
+      const k = c.k, half = k.L / 2; let target = c.turning ? (k.type === 'bus' ? 4.2 : 5.5) : c.cruise; const left = c.seg.len - c.s, fx = Math.sin(c.h), fz = Math.cos(c.h);
+      if (c.seg.stop && signalFor(c.seg.ns, clock) !== 2 && left < 18 && left > 0.3 && !(k.type === 'mototaxi' && c.halt % 1 < 0.25)) target = Math.min(target, Math.max(0, (left - 1 - Math.max(0, half - 2.3)) * 0.9));
       else if (!c.turning && left < 10) target = Math.min(target, 6.5);
-      // La combi para donde le da la gana: "baja, baja"
-      if (c.combi && !c.turning) { c.halt -= dt; if (c.halt < 0) { target = 0; if (c.halt < -3) c.halt = 10 + this.r() * 14; } }
+      // La combi y el bus paran donde les da la gana: "baja, baja"
+      if ((k.type === 'combi' || k.type === 'bus') && !c.turning) { c.halt -= dt; if (c.halt < 0) { target = 0; if (c.halt < -2.4) c.halt = 12 + this.r() * 18; } }
       let blocked = false;
-      const see = (x: number, z: number, rad: number, mine: boolean) => { const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz, l = Math.abs(dx * fz - dz * fx); if (f > 0 && f < (mine ? 5 + c.v * 0.42 : 6.5 + c.v * 0.9) + rad && l < 1.1 + rad) { target = Math.min(target, Math.max(0, (f - 3.4 - rad) * 1.1)); if (f < 5.5 + rad) { blocked = true; if (mine && c.v < 1) { c.honk += dt; if (c.honk > 2.2) { c.honk = -3; onHonk(c); } } } } };
-      if (c.ghost <= 0) for (const o of this.cars) if (o !== c) see(o.x, o.z, 0.9, false);
+      const see = (x: number, z: number, w: number, mine: boolean) => { const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz - half; if (f < 0 || f > 14 + half) return; const l = Math.abs(dx * fz - dz * fx); if (f < (mine ? 2.6 + c.v * 0.42 : 4.2 + c.v * 0.9) + w && l < k.W / 2 + w + 0.12) { target = Math.min(target, Math.max(0, (f - 1 - w) * 1.1)); if (f < 3.2 + w) { blocked = true; if (mine && c.v < 1) { c.honk += dt; if (c.honk > 2.2) { c.honk = -3; onHonk(c); } } } } };
+      if (c.ghost <= 0) for (const o of this.cars) { if (o === c || Math.abs(o.x - c.x) > 26 || Math.abs(o.z - c.z) > 26) continue; const w = o.k.W / 2; if (o.k.L > 6) for (const q of [-3.6, 0, 3.6]) see(o.x + Math.sin(o.h) * q, o.z + Math.cos(o.h) * q, w, false); else see(o.x, o.z, w, false); }
       for (const o of obst) see(o.x, o.z, o.r, true);
-      c.stuck = blocked && c.v < 0.3 ? c.stuck + dt : 0; c.ghost -= dt; if (c.stuck > 7) { c.ghost = 2.5; c.stuck = 0; }
+      c.stuck = blocked && c.v < 0.3 ? c.stuck + dt : 0; c.ghost -= dt; if (c.stuck > 6) { c.ghost = 2.5; c.stuck = 0; }
       c.v += THREE.MathUtils.clamp(target - c.v, -16 * dt, 5 * dt); if (c.v < 0.02) c.v = 0;
       c.s += c.v * dt;
       if (c.s >= c.seg.len) {
         c.s -= c.seg.len;
         if (c.turning) { c.seg = straight(c.seg.to[0], c.seg.to[1], c.seg.dir); c.turning = false; }
-        else { const opts = [0, 1, 2, 3].filter((d) => (d + 2) % 4 !== c.seg.dir && ok(c.seg.to[0] + DIRS[d][0], c.seg.to[1] + DIRS[d][1])); c.seg = turn(c.seg, opts[Math.floor(this.r() * opts.length)]); c.turning = true; }
+        else { const opts = [0, 1, 2, 3].filter((d) => (d + 2) % 4 !== c.seg.dir && inGrid(c.seg.to[0] + DIRS[d][0], c.seg.to[1] + DIRS[d][1])); c.seg = turn(c.seg, opts[Math.floor(this.r() * opts.length)]); c.turning = true; }
       }
       this.place(c);
     }
@@ -88,12 +90,14 @@ export class Peds {
     const r = rng(31);
     for (let i = 0; i < n; i++) {
       const c = new Character(randomLook(r), 0.95 + r() * 0.1); this.group.add(c.root);
-      this.list.push({ c, bx: [-64, 0, 64][i % 3], bz: [-64, 0, 64][Math.floor(i / 3) % 3], s: r() * 188, dir: r() < 0.5 ? 1 : -1, v: 1.15 + r() * 0.5, dodge: 0, off: 0, wait: 0 });
+      this.list.push({ c, bx: BX[i % 3], bz: BZ[1 + (Math.floor(i / 3) % 3)], s: r() * 188, dir: r() < 0.5 ? 1 : -1, v: 1.15 + r() * 0.5, dodge: 0, off: 0, wait: 0 });
     }
   }
   update(dt: number, car: { x: number; z: number; vx: number; vz: number }, px: number, pz: number, yell: () => void) {
     const H = 23.5, side = H * 2;
     for (const p of this.list) {
+      // Los que quedaron lejos reaparecen en una manzana cercana
+      if (Math.abs(p.bx - px) > 105 || Math.abs(p.bz - pz) > 105) { const near = (a: number[], v: number) => { const o = a.filter((q) => Math.abs(q - v) < 100); return o[Math.floor(Math.random() * o.length)] ?? a[0]; }; p.bx = near(BX, px); p.bz = near(BZ, pz); p.s = Math.random() * 188; }
       const at = (s: number) => { s = ((s % (side * 4)) + side * 4) % (side * 4); const k = Math.floor(s / side), t = s - k * side - H, o = H - p.off; return k === 0 ? [t, o] : k === 1 ? [o, -t] : k === 2 ? [-t, -o] : [-o, t]; };
       const [ax, az] = at(p.s), x = p.bx + ax, z = p.bz + az, dx = x - car.x, dz = z - car.z, d = Math.hypot(dx, dz), sp = Math.hypot(car.vx, car.vz);
       if (p.dodge <= 0 && sp > 3 && d < 3 + sp * 0.45 && (dx * car.vx + dz * car.vz) / (d * sp + 0.01) > 0.72) { p.dodge = 1.5; yell(); }

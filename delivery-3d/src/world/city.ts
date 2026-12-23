@@ -1,41 +1,12 @@
-// El barrio: 9 manzanas frente al mar, con restaurantes, semáforos, huecos y rompemuelles.
+// La ciudad: 30 manzanas de Lima en miniatura, del malecón al cerro, armadas por distrito.
 import * as THREE from 'three';
+import { TOUCH } from '../device';
 import { Builder, rng, paint, mergeGeometries, type Box } from './builder';
-import { foliage, signTex, mats } from './materials';
+import { foliage, signTex } from './materials';
 import { garden, houseShell, palm, plant, type HouseStyle } from './house';
 import { parkedCar, type CarType } from '../actors/car';
-
-export const ROADS = [-96, -32, 32, 96];
-export const HALF = 6; // media pista
-const BLOCKS = [-64, 0, 64];
-export const EDGE = 102; // borde exterior de la pista
-/** Hay semáforo en todos los cruces menos en las cuatro esquinas del barrio. */
-export const hasSignal = (i: number, j: number) => i >= 0 && i < 4 && j >= 0 && j < 4 && !((i === 0 || i === 3) && (j === 0 || j === 3));
-
-/** Rompemuelles: cruzan toda la pista. ns = la pista va de norte a sur. */
-export const BUMPS: { x: number; z: number; ns: boolean }[] = [
-  { x: -32, z: 0, ns: true }, { x: 32, z: -64, ns: true }, { x: 32, z: 64, ns: true }, { x: -96, z: 40, ns: true }, { x: 96, z: 0, ns: true },
-  { x: 0, z: -32, ns: false }, { x: 64, z: 32, ns: false }, { x: -64, z: 32, ns: false }, { x: 0, z: 96, ns: false }, { x: 40, z: -96, ns: false },
-];
-/** Huecos de la pista: x, z, radio. */
-export const HOLES: [number, number, number][] = (() => {
-  const r = rng(404), out: [number, number, number][] = [];
-  for (const p of ROADS) for (const c of BLOCKS) for (let k = 0; k < 2; k++) {
-    const side = r() < 0.5 ? 1 : -1, t = c + (k ? 1 : -1) * (6 + r() * 11), o = p + side * (1.6 + r() * 2.6);
-    if (r() < 0.62) out.push([o, t, 0.5 + r() * 0.35]);
-    if (r() < 0.62) out.push([t, o, 0.5 + r() * 0.35]);
-  }
-  return out;
-})();
-
-/** Altura del suelo: la pista está un poco más abajo que la vereda. */
-export function groundY(x: number, z: number) {
-  if (Math.abs(x) > EDGE || Math.abs(z) > EDGE) return 0;
-  for (const cx of BLOCKS) if (Math.abs(x - cx) < 26) for (const cz of BLOCKS) if (Math.abs(z - cz) < 26) return 0;
-  return -0.12;
-}
-
-export const onRoad = (x: number, z: number) => groundY(x, z) < 0;
+import { BUMPS, BX, BZ, district, hasSignal, HOLES, inGrid, RAMP, RAMPS, RX, RZ, signalFor, TRAIN_X, X0, X1, Z0, Z1 } from './grid';
+import { abrazo, bandera, cables, casona, catedral, cerro, estadio, FAR, faro, galeria, grifo, huaca, ladrillo, localSign, puesto, type Sign } from './lima';
 
 const HOUSES: HouseStyle[] = [
   { wall: '#f3b562', roof: '#a8472f', door: '#2f6f6a', trim: '#fff7ea', garden: 'flores', fence: 'madera' },
@@ -46,96 +17,133 @@ const HOUSES: HouseStyle[] = [
   { wall: '#c9b3dd', roof: '#574c74', door: '#ffcf4a', trim: '#ffffff', garden: 'palmeras', fence: 'madera' },
 ];
 
-export interface City { group: THREE.Group; colliders: Box[]; bins: [number, number][]; lamps: [number, number][]; signals: { group: THREE.Group; set(phase: number): void } }
+interface Cell { group: THREE.Group; signs: THREE.Group; x: number; z: number; trees: Trees }
+export interface City {
+  group: THREE.Group; colliders: Box[]; bins: [number, number][]; lamps: [number, number][];
+  signals: { set(phase: number): void };
+  /** Mueve el tren y los parapentes, y oculta lo que tapa la neblina. */
+  update(dt: number, x: number, z: number, view: number): void;
+}
+
+const PI = Math.PI;
+const AFICHES: [string, string, string, string][] = [['GRAN CUMBIÓN', '#17101f', '#d6ff3f', 'Este sábado, hasta que salga el sol'], ['LOS SABROSOS DEL CERRO', '#ff2e88', '#ffffff', 'Entrada: un sol y una sonrisa'], ['POLLADA BAILABLE', '#ffd23f', '#c4005a', 'Pro techo de mi tía'], ['TOÑO Y SU TECLADO', '#5b1fd0', '#35d6ff', 'Gira mundial en Lima Este'], ['SE HACEN MUDANZAS', '#1f8a4c', '#ffffff', 'También de sentimientos']];
 
 export function buildCity(scene: THREE.Scene): City {
-  const colliders: Box[] = [], group = new THREE.Group(), r = rng(77);
-  const flush = (b: Builder) => { group.add(b.build()); colliders.push(...b.colliders); };
-  const trees: [number, number, number, number][][] = [[], [], []];
-  const tree = (x: number, z: number, kind = Math.floor(r() * 2), s = 0.85 + r() * 0.35) => { trees[kind].push([x, z, s, r() * 6]); colliders.push({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22, y0: 0, y1: 3, cam: false }); };
-  const lamps: [number, number][] = [], bins: [number, number][] = [], signs = new THREE.Group();
-
-  const sign = (text: string, bg: string, fg: string, w: number, h: number, x: number, y: number, z: number, ry: number, sub?: string) => {
+  const colliders: Box[] = [], group = new THREE.Group(), r = rng(77), cells: Cell[] = [], lamps: [number, number][] = [], bins: [number, number][] = [];
+  let at: Cell;
+  const cell = (x: number, z: number, fn: (b: Builder) => void) => { at = { group: new THREE.Group(), signs: new THREE.Group(), x, z, trees: [[], [], []] }; cells.push(at); group.add(at.group); at.group.add(at.signs); const b = new Builder(); fn(b); at.group.add(b.build()); colliders.push(...b.colliders); };
+  const tree = (x: number, z: number, kind = Math.floor(r() * 2), s = 0.85 + r() * 0.35) => { at.trees[kind].push([x, z, s, r() * 6]); colliders.push({ x0: x - 0.22, x1: x + 0.22, z0: z - 0.22, z1: z + 0.22, y0: 0, y1: 3, cam: false }); };
+  const sign: Sign = (text, bg, fg, w, h, x, y, z, ry, sub) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: signTex(text, bg, fg, 512, Math.round((512 * h) / w), sub), color: '#e8e8e8' }));
-    m.position.set(x, y, z); m.rotation.y = ry; signs.add(m);
+    m.position.set(x, y, z); m.rotation.y = ry; m.updateMatrix(); m.matrixAutoUpdate = false; at.signs.add(m);
   };
 
   // ---------- Suelo, pistas y marcas ----------
-  const g = new Builder();
-  g.floor(2 * EDGE, 2 * EDGE, 0, -0.12, 0, '#5d6168', { mat: 'asphalt', tex: 9 });
-  for (const p of ROADS) for (const c of BLOCKS) for (let i = -5; i <= 5; i++) { g.floor(0.16, 2.2, p, -0.1, c + i * 4.6, '#ffd25a'); g.floor(2.2, 0.16, c + i * 4.6, -0.1, p, '#ffd25a'); }
-  for (const p of ROADS) for (const c of BLOCKS) for (const s of [-1, 1]) {
-    if (Math.abs(p) === 96) { const o = p + Math.sign(p) * -5.7; g.floor(0.12, 50, o, -0.1, c, '#f1f1ec'); g.floor(50, 0.12, c, -0.1, o, '#f1f1ec'); }
-    // Cruces peatonales y línea de parada
-    for (let k = -4; k <= 4; k++) { g.floor(0.62, 2.6, p + k * 1.25, -0.1, c + s * 24.2, '#f4f4ef'); g.floor(2.6, 0.62, c + s * 24.2, -0.1, p + k * 1.25, '#f4f4ef'); }
-  }
-  for (const cx of BLOCKS) for (const cz of BLOCKS) {
-    g.box(52, 0.12, 52, cx, -0.12, cz, '#b9b5ac', { r: 0.05 });
-    g.floor(51.4, 51.4, cx, 0.004, cz, '#d6d0c4', { mat: 'tile', tex: 2.2 });
-  }
-  for (const b of BUMPS) g.at(b.x, b.z, b.ns ? 0 : Math.PI / 2, () => {
-    const h = new THREE.CylinderGeometry(0.62, 0.62, 11.4, 16, 1, false); h.scale(0.24, 1, 1); h.rotateZ(Math.PI / 2); g.add(h, '#33363b', 0, -0.13, 0);
+  const g = new Builder(), WX = X1 - X0, WZ = Z1 - Z0, MX = (X0 + X1) / 2;
+  g.floor(WX, WZ, MX, -0.12, 0, '#5d6168', { mat: 'asphalt', tex: 9 });
+  const dash = (ns: boolean, p: number, c: number) => {
+    const f = (w: number, d: number, o: number, t: number, col: string) => (ns ? g.floor(w, d, o, -0.1, t, col) : g.floor(d, w, t, -0.1, o, col));
+    for (let i = -5; i <= 5; i++) f(0.16, 2.2, p, c + i * 4.6, '#ffd25a');
+    for (const s of [-1, 1]) for (let k = -4; k <= 4; k++) f(0.62, 2.6, p + k * 1.25, c + s * 24.2, '#f4f4ef');
+  };
+  for (const p of RX) for (const c of BZ) dash(true, p, c); for (const p of RZ) for (const c of BX) dash(false, p, c);
+  for (const cx of BX) for (const cz of BZ) { g.box(52, 0.12, 52, cx, -0.12, cz, '#b9b5ac', { r: 0.05 }); g.floor(51.4, 51.4, cx, 0.004, cz, '#d6d0c4', { mat: 'tile', tex: 2.2 }); }
+  for (const b of BUMPS) g.at(b.x, b.z, b.ns ? 0 : PI / 2, () => {
+    const h = new THREE.CylinderGeometry(0.62, 0.62, 11.4, 16, 1, false); h.scale(0.24, 1, 1); h.rotateZ(PI / 2); g.add(h, '#33363b', 0, -0.13, 0);
     for (let i = -5; i <= 5; i++) if (i % 2) g.box(0.95, 0.06, 0.7, i * 1.03, -0.04, 0, '#ffd23f', { r: 0.02 });
   });
+  // Rampas: tablas de obra sobre un montículo
+  for (const b of RAMPS) g.at(b.x, b.z, b.ns ? 0 : PI / 2, () => {
+    const L = Math.hypot(RAMP.l, RAMP.h), a = Math.atan2(RAMP.h, RAMP.l), y = RAMP.h / 2 - 0.16;
+    for (const s of [-1, 1]) for (let k = 0; k < 5; k++) g.box(0.48, 0.09, L, -1 + k * 0.5, y, (s * RAMP.l) / 2, ['#e0a55c', '#d8302a', '#f7f2e6', '#d8302a', '#e0a55c'][k], { rx: s * a });
+    const t = new THREE.Shape([new THREE.Vector2(-RAMP.l, 0), new THREE.Vector2(RAMP.l, 0), new THREE.Vector2(0, RAMP.h - 0.06)]), e = new THREE.ExtrudeGeometry(t, { depth: 2.2, bevelEnabled: false }); e.rotateY(PI / 2); g.add(e, '#8f6a46', -1.1, -0.12, 0);
+    for (const x of [-1.32, 1.32]) for (const z of [-RAMP.l + 0.3, RAMP.l - 0.3]) { g.cyl(0.04, 0.04, 0.9, x, -0.12, z, '#ffffff', { seg: 6 }); g.box(0.2, 0.24, 0.05, x, 0.55, z, '#ff7a2b'); }
+  }, 0);
   for (const [x, z, q] of HOLES) for (const [k, y, c] of [[1.3, -0.108, '#4a4d53'], [1, -0.102, '#26282c'], [0.62, -0.097, '#6d4f36']] as const) {
-    const n = 11, sh = new THREE.Shape(); for (let i = 0; i <= n; i++) { const a = (i % n) / n * Math.PI * 2, R = q * k * (0.86 + 0.2 * Math.sin((i % n) * 2.3 + x)); if (i) sh.lineTo(Math.cos(a) * R, Math.sin(a) * R); else sh.moveTo(Math.cos(a) * R, Math.sin(a) * R); }
-    const f = new THREE.ShapeGeometry(sh); f.rotateX(-Math.PI / 2); g.add(f, c, x, y, z);
+    const n = 11, sh = new THREE.Shape(); for (let i = 0; i <= n; i++) { const a = (i % n) / n * PI * 2, R = q * k * (0.86 + 0.2 * Math.sin((i % n) * 2.3 + x)); if (i) sh.lineTo(Math.cos(a) * R, Math.sin(a) * R); else sh.moveTo(Math.cos(a) * R, Math.sin(a) * R); }
+    const f = new THREE.ShapeGeometry(sh); f.rotateX(-PI / 2); g.add(f, c, x, y, z);
   }
-  // Vereda exterior y terreno de alrededor
-  for (const s of [-1, 1]) {
-    g.box(212, 0.12, 5, 0, -0.12, s * (EDGE + 2.5), '#b9b5ac'); g.floor(212, 5, 0, 0.004, s * (EDGE + 2.5), '#d6d0c4', { mat: 'tile', tex: 2.2 });
-  }
-  g.box(5, 0.12, 204, EDGE + 2.5, -0.12, 0, '#b9b5ac'); g.floor(5, 204, EDGE + 2.5, 0.004, 0, '#d6d0c4', { mat: 'tile', tex: 2.2 });
-  g.box(11, 0.12, 214, -EDGE - 5.5, -0.12, 0, '#c9b99c'); g.floor(11, 214, -EDGE - 5.5, 0.004, 0, '#ecd9b8', { mat: 'tile', tex: 3.2 });
-  for (const s of [-1, 1]) g.floor(900, 340, 336, -0.02, s * (EDGE + 175), '#86bf5c', { mat: 'grass', tex: 14 });
-  g.floor(340, 214, EDGE + 175, -0.02, 0, '#86bf5c', { mat: 'grass', tex: 14 });
-  const sand = new THREE.PlaneGeometry(30, 900, 6, 40); sand.rotateX(-Math.PI / 2);
+  // Vereda exterior y tierra de alrededor
+  for (const z of [Z0 - 2.5, Z1 + 2.5]) { g.box(WX + 10, 0.12, 5, MX, -0.12, z, '#b9b5ac'); g.floor(WX + 10, 5, MX, 0.004, z, '#d6d0c4', { mat: 'tile', tex: 2.2 }); }
+  g.box(5, 0.12, WZ, X1 + 2.5, -0.12, 0, '#b9b5ac'); g.floor(5, WZ, X1 + 2.5, 0.004, 0, '#d6d0c4', { mat: 'tile', tex: 2.2 });
+  g.box(11, 0.12, WZ + 10, X0 - 5.5, -0.12, 0, '#c9b99c'); g.floor(11, WZ + 10, X0 - 5.5, 0.004, 0, '#ecd9b8', { mat: 'tile', tex: 3.2 });
+  for (const s of [-1, 1]) g.floor(1000, 340, 386, -0.02, s * (Z1 + 175), '#c2ab84', { mat: 'grass', tex: 14 }); g.floor(500, WZ + 10, X1 + 255, -0.02, 0, '#c2ab84', { mat: 'grass', tex: 14 });
+  const sand = new THREE.PlaneGeometry(30, 900, 6, 40); sand.rotateX(-PI / 2);
   const sp = sand.attributes.position; for (let i = 0; i < sp.count; i++) sp.setY(i, sp.getX(i) * 0.09 + Math.sin(sp.getZ(i) * 0.09) * 0.16 * (1 - Math.abs(sp.getX(i)) / 15)); sand.computeVertexNormals();
   g.add(sand, '#f3dca6', -126, -1.5, 0, { mat: 'grass', tex: 9 });
-  for (const s of [-1, 1]) g.box(3, 1.4, 343, -112.5, -1.45, s * 278, '#c7b08a');
-  flush(g);
+  for (const s of [-1, 1]) g.box(3, 1.4, 280, -112.5, -1.45, s * 311, '#c7b08a');
+  // Límites invisibles de la ciudad
+  for (const z of [Z0 - 5.4, Z1 + 5.4]) g.block(WX + 40, 6, 1, MX, 0, z, false); g.block(1, 6, WZ + 20, X1 + 5.4, 0, 0, false); g.block(0.4, 1.2, WZ + 20, -112.6, 0, 0, false);
+  group.add(g.build()); colliders.push(...g.colliders);
 
   // ---------- Malecón ----------
-  const mal = new Builder();
-  for (let z = -100; z <= 100; z += 2.5) mal.cyl(0.045, 0.045, 1, -112.5, 0, z, '#f7f5ee', { seg: 6 });
-  for (const y of [0.55, 0.98]) mal.box(0.07, 0.06, 204, -112.5, y, 0, '#f7f5ee');
-  mal.block(0.4, 1.2, 230, -112.6, 0, 0, false);
-  for (let z = -84; z <= 90; z += 14) mal.at(-109.8, z, z, () => palm(mal, 6.2 + r() * 1.4));
-  for (let z = -77; z <= 80; z += 28) mal.at(-109.4, z, Math.PI / 2, () => bench(mal));
-  for (let i = 0; i < 9; i++) { const z = -76 + i * 19, x = -121 - (i % 3) * 2.5, c = ['#ff6b5e', '#ffcf4a', '#3fb0d8'][i % 3], y = (x + 126) * 0.09 - 1.5; mal.cyl(0.04, 0.04, 2.2, x, y, z, '#ffffff', { seg: 6 }); mal.cyl(0.05, 1.5, 0.55, x, y + 2, z, c, { seg: 10 }); mal.box(0.8, 0.06, 1.9, x + 1.4, y + 0.24, z + 0.4, i % 2 ? '#ffffff' : c, { ry: 0.2 }); }
-  flush(mal);
+  for (const cz of [-128, -64, 0, 64, 128]) cell(-110, cz, (b) => {
+    const e = Math.abs(cz) > 100 ? 38 : 32, z0 = cz < -100 ? cz - e : cz - 32, z1 = cz > 100 ? cz + e : cz + 32;
+    for (let z = z0; z < z1; z += 2.5) b.cyl(0.045, 0.045, 1, -112.5, 0, z, '#f7f5ee', { seg: 6 }); for (const y of [0.55, 0.98]) b.box(0.07, 0.06, z1 - z0, -112.5, y, (z0 + z1) / 2, '#f7f5ee');
+    for (const t of [-24, -10, 4, 18]) b.at(-109.8, cz + t, cz + t, () => palm(b, 6.2 + r() * 1.4)); for (const t of [-17, 11]) b.at(-109.4, cz + t, PI / 2, () => bench(b));
+    for (let i = 0; i < 4; i++) { const z = cz - 24 + i * 16, x = -121 - (i % 3) * 2.5, c = ['#ff6b5e', '#ffcf4a', '#3fb0d8'][(i + cells.length) % 3], y = (x + 126) * 0.09 - 1.5; b.cyl(0.04, 0.04, 2.2, x, y, z, '#ffffff', { seg: 6 }); b.cyl(0.05, 1.5, 0.55, x, y + 2, z, c, { seg: 10 }); b.box(0.8, 0.06, 1.9, x + 1.4, y + 0.24, z + 0.4, i % 2 ? '#ffffff' : c, { ry: 0.2 }); }
+  });
 
-  // ---------- Manzana de la casa y vecinos ----------
+  // ---------- Piezas ----------
   const house = (b: Builder, x: number, z: number, ry: number, i: number) => {
     const s = HOUSES[i % HOUSES.length];
     b.at(x, z, ry, () => { houseShell(b, s, false, i); garden(b, s, i); b.floor(4.4, 8.4, 8.4, 0.02, 8.3, '#c9c3b8', { mat: 'tile', tex: 2.8 }); b.block(11, 3.2, 8, 0, 0, 0); });
     if (r() < 0.6) { const q = new THREE.Vector3(8.5, 0, 7.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry); parkedCar(b, x + q.x, z + q.z, ry, (['sedan', 'suv', 'hatch'] as CarType[])[i % 3], ['#e9ecef', '#2f6fb0', '#d9533f', '#3a3f46', '#e9a13b'][i % 5], 0); }
   };
   const yard = (b: Builder, cx: number, cz: number) => { b.floor(45, 45, cx, 0.008, cz, '#7cc054', { mat: 'grass', tex: 6 }); };
-  {
-    const b = new Builder(); yard(b, -64, -64);
-    house(b, -57, -54.5, 0, 2);
-    house(b, -78.5, -54.5, 0, 1);
-    house(b, -78.5, -73.5, Math.PI, 3); house(b, -58, -73.5, Math.PI, 5);
-    for (const [x, z] of [[-43.6, -56], [-68.8, -64], [-49, -64], [-43.6, -60]]) tree(x, z);
-    flush(b);
-  }
-  {
-    const b = new Builder(); yard(b, 0, -64);
-    house(b, -13, -54.5, 0, 2); house(b, 8.5, -54.5, 0, 0); house(b, -9, -73.5, Math.PI, 4); house(b, 13, -73.5, Math.PI, 1);
-    for (const [x, z] of [[0, -64], [-19, -64], [19, -64], [20, -46]]) tree(x, z);
-    flush(b);
-  }
-  {
-    const b = new Builder(); yard(b, -64, 0);
-    house(b, -54.5, -8.5, Math.PI / 2, 0); house(b, -54.5, 13, Math.PI / 2, 4); house(b, -73.5, -13, -Math.PI / 2, 2); house(b, -73.5, 8.5, -Math.PI / 2, 5);
-    for (const [x, z] of [[-64, 0], [-64, 18], [-64, -18], [-46, 2]]) tree(x, z);
-    flush(b);
-  }
+  const shop = (b: Builder, x: number, z: number, ry: number, w: number, floors: number, wall: string, awn: string, name: string, bg: string, fg: string, sub?: string) => {
+    b.at(x, z, ry, () => {
+      const d = 13, F = d / 2;
+      b.box(w, 3.9, d, 0, 0, 0, wall, { solid: true });
+      if (floors > 1) b.tower(w - 0.02, (floors - 1) * 3.1, d - 0.02, 0, 3.9, 0, wall, 3.1);
+      const top = 3.9 + (floors - 1) * 3.1; b.box(w + 0.3, 0.35, d + 0.3, 0, top, 0, '#f7f2e6'); b.box(1.6, 1.0, 1.4, w * 0.2, top + 0.3, -2, '#c9ced2'); b.cyl(0.6, 0.6, 1.1, -w * 0.25, top + 0.3, -1, '#8a6f58');
+      const ww = w - 3.4; b.box(ww, 2.2, 0.08, -0.9, 0.55, F + 0.02, '#2b4452', { mat: 'gloss' }); b.box(ww - 0.2, 0.9, 0.09, -0.9, 0.65, F + 0.03, '#ffd9a0', { mat: 'glow' });
+      const n = Math.max(2, Math.round(ww / 1.9)); for (let i = 0; i <= n; i++) b.box(0.09, 2.3, 0.14, -0.9 - ww / 2 + (i * ww) / n, 0.5, F + 0.05, '#fffaf0');
+      b.box(ww + 0.2, 0.5, 0.2, -0.9, 0, F + 0.05, '#8d7a68'); b.box(1.1, 2.4, 0.1, w / 2 - 1.1, 0, F + 0.03, awn); b.box(0.8, 1.5, 0.12, w / 2 - 1.1, 0.7, F + 0.03, '#a9d3e3', { mat: 'gloss' });
+      const m = Math.round(w / 0.7); for (let i = 0; i < m; i++) b.box(w / m, 0.06, 1.5, -w / 2 + (i + 0.5) * (w / m), 2.75, F + 0.68, i % 2 ? '#ffffff' : awn, { rx: 0.42 });
+      plant(b, -w / 2 + 0.5, F + 0.5, 1.1);
+      const p = b.world(0, 3.42, F + 0.09); sign(name, bg, fg, w * 0.82, 0.86, p.x, p.y, p.z, ry, sub);
+    });
+  };
+  const skyscraper = (b: Builder, x: number, z: number, w: number, d: number, h: number, c: string, base: string) => {
+    b.box(w + 0.8, 4.4, d + 0.8, x, 0, z, base, { solid: true }); b.box(w + 1.0, 0.4, d + 1.0, x, 4.4, z, '#f3efe6');
+    for (const s of [-1, 1]) { b.box(w - 2, 2.6, 0.1, x, 0.6, z + s * (d / 2 + 0.42), '#ffdca2', { mat: 'glow' }); b.box(0.1, 2.6, d - 2, x + s * (w / 2 + 0.42), 0.6, z, '#ffdca2', { mat: 'glow' }); }
+    b.tower(w, h, d, x, 4.8, z, c, 3); b.tower(w * 0.7, h * 0.28, d * 0.7, x, 4.8 + h, z, c, 3); b.box(w * 0.7 + 0.5, 0.6, d * 0.7 + 0.5, x, 4.8 + h * 1.28, z, base); b.cyl(0.05, 0.14, 8, x, 5.4 + h * 1.28, z, '#c9ced2', { seg: 6 });
+  };
+  /** Fila de edificios a lo largo de la manzana, con el frente a la calle. side: 1 = sur, -1 = norte. */
+  const row = (b: Builder, cx: number, cz: number, side: 1 | -1, widths: number[], fn: (w: number, i: number, put: ReturnType<typeof localSign>) => void) => {
+    let x = -widths.reduce((a, w) => a + w, 0) / 2; const ry = side > 0 ? 0 : PI;
+    widths.forEach((w, i) => { const c = x + w / 2; x += w; b.at(cx + c * side, cz + side * 15, ry, () => fn(w, i, localSign(b, sign, ry))); });
+  };
+  /** Afiche chicha en el costado de la manzana. */
+  const afiche = (cx: number, cz: number, east: boolean, z: number, i: number) => { const [t, bg, fg, sub] = AFICHES[i % AFICHES.length]; sign(t, bg, fg, 5.4, 1.9, cx + (east ? 22.2 : -22.2), 1.7, cz + z, east ? PI / 2 : -PI / 2, sub); };
+  const PINTA = ['#5fb8c4', '#f2b84a', '#ee8a78', '#a9cf7a', '#c9a3dc', '#f7e3b0', '#7fa8dc', '#f29bb8'];
+  const barrio = (b: Builder, cx: number, cz: number, seed: number, skip?: (b: Builder) => number) => {
+    const n = skip?.(b) ?? 0, W = [9, 8, 10, 8, 9];
+    for (const s of [1, -1] as const) { const ws = s > 0 && n ? [n, 9, 10, 44 - 19 - n] : W; row(b, cx, cz, s, ws, (w, i) => { if (s > 0 && n && !i) return; const k = seed + i * 3 + (s > 0 ? 0 : 7); ladrillo(b, w - 0.2, 12, 1 + ((k * 7) % 4), PINTA[(k * 5) % 8], k); }); }
+    // Casas al fondo y ropa de esquina a esquina
+    for (const e of [1, -1]) b.at(cx + e * 15.5, cz, (e * PI) / 2, () => ladrillo(b, 17.6, 12.6, 1 + ((seed + (e > 0 ? 1 : 0)) % 3), PINTA[(seed + e + 3) % 8], seed + e + 4));
+    for (const e of [true, false]) afiche(cx, cz, e, e ? -15 : 15, seed + (e ? 1 : 3));
+  };
+  const COLONIAL = ['#e8bd58', '#c9604f', '#7fb3c9', '#f0e2c6', '#d9907a', '#9dbb86'];
+  const centro = (b: Builder, cx: number, cz: number, seed: number, names: [string, string, string][], skip = 0) => {
+    for (const s of [1, -1] as const) row(b, cx, cz, s, skip && s > 0 ? [skip, 15.5, 44 - 15.5 - skip] : [15, 14, 15], (w, i, put) => {
+      if (skip && s > 0 && !i) return; const k = seed + i + (s > 0 ? 0 : 3); casona(b, w - 0.15, 12, COLONIAL[k % 6], ['#5a3320', '#2f5a3a', '#4a2a1c'][k % 3], 2 + (k % 3 === 1 ? 1 : 0)); const q = names[k % names.length]; if (k % 2 === 0) put(q[0], q[1], q[2], 5.2, 0.75, 0, 3.55, 6.32);
+    });
+    for (const e of [1, -1]) b.at(cx + e * 15.5, cz, (e * PI) / 2, () => casona(b, 17.8, 12, COLONIAL[(seed + e + 4) % 6], '#5a3320', 2));
+  };
 
-  // ---------- Parque ----------
-  {
-    const b = new Builder(); yard(b, 0, 0);
+  // ---------- Manzanas ----------
+  const plan: Record<string, (b: Builder, cx: number, cz: number) => void> = {
+    // Barranco: casonas de colores
+    '-64,-128': (b, x, z) => { for (const s of [1, -1] as const) row(b, x, z, s, [11, 10.5, 11.5, 11], (w, i) => { const k = i + (s > 0 ? 0 : 2); casona(b, w - 0.2, 11, ['#e86f5c', '#f4c95d', '#6fb7b0', '#f2ede0', '#b58cc9', '#8fb6e0'][k % 6], '#ffffff', k % 2 ? 1 : 2); }); b.floor(44, 15, x, 0.01, z, '#7cc054', { mat: 'grass', tex: 6 }); for (const q of [-16, -5, 6, 17]) b.at(x + q, z, q, () => palm(b, 7)); afiche(x, z, true, -15, 0); },
+    '0,-128': (b, x, z) => { shop(b, x, z + 14.6, 0, 13, 2, '#f4c95d', '#8a2f5a', 'ANTICUCHOS TÍA MECHA', '#17101f', '#ff8a2b', 'Al carbón y sin apuro'); for (const [q, c, f] of [[-14.5, '#6fb7b0', 2], [14.5, '#e86f5c', 1]] as const) b.at(x + q, z + 15, 0, () => casona(b, 15, 11, c, '#ffffff', f)); row(b, x, z, -1, [15, 14, 15], (w, i) => casona(b, w - 0.2, 11, ['#b58cc9', '#f2ede0', '#f0a35e'][i], '#2f5a3a', 2 - (i % 2))); b.floor(44, 15, x, 0.01, z, '#7cc054', { mat: 'grass', tex: 6 }); for (const q of [-15, 0, 15]) tree(x + q, z, 2, 1.3); },
+    '64,-128': (b, x, z) => { barrio(b, x, z, 2); }, '128,-128': (b, x, z) => { barrio(b, x, z, 9); }, '192,-128': (b, x, z) => { barrio(b, x, z, 5); }, '256,-128': (b, x, z) => { barrio(b, x, z, 12); },
+    // Miraflores: casas, parque, departamentos y malecón
+    '-64,-64': (b) => { yard(b, -64, -64); house(b, -57, -54.5, 0, 2); house(b, -78.5, -54.5, 0, 1); house(b, -78.5, -73.5, PI, 3); house(b, -58, -73.5, PI, 5); for (const [x, z] of [[-43.6, -56], [-68.8, -64], [-49, -64], [-43.6, -60]]) tree(x, z); },
+    '0,-64': (b) => { yard(b, 0, -64); house(b, -13, -54.5, 0, 2); house(b, 8.5, -54.5, 0, 0); house(b, -9, -73.5, PI, 4); house(b, 13, -73.5, PI, 1); for (const [x, z] of [[0, -64], [-19, -64], [19, -64], [20, -46]]) tree(x, z); },
+    '-64,0': (b) => { yard(b, -64, 0); house(b, -54.5, -8.5, PI / 2, 0); house(b, -54.5, 13, PI / 2, 4); house(b, -73.5, -13, -PI / 2, 2); house(b, -73.5, 8.5, -PI / 2, 5); for (const [x, z] of [[-64, 0], [-64, 18], [-64, -18], [-46, 2]]) tree(x, z); },
+    '0,0': (b) => { yard(b, 0, 0);
     for (const a of [0, 1, 2, 3]) b.at(0, 0, (a * Math.PI) / 2, () => b.floor(3, 17, 0, 0.02, 14.2, '#e6d3b0', { mat: 'tile', tex: 2 }));
     const ring = new THREE.RingGeometry(5.6, 8.6, 40); ring.rotateX(-Math.PI / 2); b.add(ring, '#e6d3b0', 0, 0.024, 0, { mat: 'tile', tex: 2 });
     b.cyl(4.4, 4.6, 0.5, 0, 0, 0, '#efe6d6', { seg: 32, solid: true, cam: false }); b.cyl(4.1, 4.1, 0.04, 0, 0.44, 0, '#3db7dd', { mat: 'pool', seg: 32 });
@@ -151,60 +159,35 @@ export function buildCity(scene: THREE.Scene): City {
     b.block(1.6, 2, 1.6, 17.8, 0, -17.6, false);
     for (let i = 0; i < 26; i++) { const a = r() * 6.28, d = 11 + r() * 11, x = Math.sin(a) * d, z = Math.cos(a) * d; if (Math.abs(x) < 3 || Math.abs(z) < 3 || (x > 9 && z < -9)) continue; tree(x, z, Math.floor(r() * 2), 0.9 + r() * 0.5); }
     for (let i = 0; i < 40; i++) { const a = (i / 40) * 6.28; if (Math.abs(Math.sin(a * 2)) < 0.35) continue; b.ball(0.32, Math.sin(a) * 9.05, 0.2, Math.cos(a) * 9.05, ['#ff5d6c', '#ffd23f', '#ff8fc7', '#5fae4b'][i % 4], { seg: 7 }); }
-    flush(b);
-  }
-
-  // ---------- Tiendas ----------
-  const shop = (b: Builder, x: number, z: number, ry: number, w: number, floors: number, wall: string, awn: string, name: string, bg: string, fg: string, sub?: string) => {
-    b.at(x, z, ry, () => {
-      const d = 13, F = d / 2;
-      b.box(w, 3.9, d, 0, 0, 0, wall, { solid: true });
-      if (floors > 1) b.tower(w - 0.02, (floors - 1) * 3.1, d - 0.02, 0, 3.9, 0, wall, 3.1);
-      const top = 3.9 + (floors - 1) * 3.1; b.box(w + 0.3, 0.35, d + 0.3, 0, top, 0, '#f7f2e6'); b.box(1.6, 1.0, 1.4, w * 0.2, top + 0.3, -2, '#c9ced2'); b.cyl(0.6, 0.6, 1.1, -w * 0.25, top + 0.3, -1, '#8a6f58');
-      const ww = w - 3.4; b.box(ww, 2.2, 0.08, -0.9, 0.55, F + 0.02, '#2b4452', { mat: 'gloss' }); b.box(ww - 0.2, 0.9, 0.09, -0.9, 0.65, F + 0.03, '#ffd9a0', { mat: 'glow' });
-      const n = Math.max(2, Math.round(ww / 1.9)); for (let i = 0; i <= n; i++) b.box(0.09, 2.3, 0.14, -0.9 - ww / 2 + (i * ww) / n, 0.5, F + 0.05, '#fffaf0');
-      b.box(ww + 0.2, 0.5, 0.2, -0.9, 0, F + 0.05, '#8d7a68'); b.box(1.1, 2.4, 0.1, w / 2 - 1.1, 0, F + 0.03, awn); b.box(0.8, 1.5, 0.12, w / 2 - 1.1, 0.7, F + 0.03, '#a9d3e3', { mat: 'gloss' });
-      const m = Math.round(w / 0.7); for (let i = 0; i < m; i++) b.box(w / m, 0.06, 1.5, -w / 2 + (i + 0.5) * (w / m), 2.75, F + 0.68, i % 2 ? '#ffffff' : awn, { rx: 0.42 });
-      plant(b, -w / 2 + 0.5, F + 0.5, 1.1);
-      const p = b.world(0, 3.42, F + 0.09); sign(name, bg, fg, w * 0.82, 0.86, p.x, p.y, p.z, ry, sub);
-    });
-  };
-  {
-    const b = new Builder(), z = -48;
-    shop(b, 48.5, z, 0, 13, 2, '#f0d2b0', '#2f8f74', 'CHIFA DRAGÓN GORDO', '#a3161c', '#ffd23f'); shop(b, 62.6, z, 0, 14, 3, '#e9836a', '#d8433a', 'DOÑA GRASA BURGER', '#ffcf2e', '#7a1d12'); shop(b, 77.8, z, 0, 15, 2, '#cfe2e6', '#2f7fd1', 'FARMA FELIZ', '#ffffff', '#1f8a4c');
-    shop(b, 52, -80, Math.PI, 16, 3, '#f2c25e', '#e4573d', 'BODEGA DOÑA LUCHA', '#d8433a', '#ffffff'); shop(b, 73, -80, Math.PI, 18, 4, '#b7cfa4', '#574c74', 'EL POLLO BRAVO', '#7a1d12', '#ffd23f', 'Pollos a la brasa');
-    b.floor(45, 17, 64, 0.01, -64, '#a9a59c', { mat: 'asphalt', tex: 8 }); for (let i = 0; i < 5; i++) parkedCar(b, 47 + i * 8, -64, i % 2 ? 0.0 : Math.PI, (['sedan', 'van', 'suv', 'hatch', 'sedan'] as CarType[])[i], ['#c9ced2', '#ffffff', '#27424f', '#e9a13b', '#8d2f2f'][i], 0);
-    flush(b);
-  }
-  {
-    const b = new Builder();
+    },
+    '-64,64': (b) => {
     shop(b, -48, 50, Math.PI / 2, 15, 2, '#bfe4ee', '#1f86b5', 'LM3 POOL', '#0d5d8a', '#ffffff', 'Piscinas y equipos'); shop(b, -48, 66, Math.PI / 2, 14, 3, '#f3e3c4', '#d8433a', 'CEVICHERÍA', '#0f6f8f', '#ffffff', 'El Puerto'); shop(b, -48, 81, Math.PI / 2, 12, 2, '#eab0a0', '#8d5bc1', 'TALLER EL TÍO', '#1b1f26', '#ffcf4a', 'Motos y parches');
     b.tower(16, 25, 18, -78, 0, 53, '#f4e6cf', 3.1, true); b.tower(16, 31, 18, -78, 0, 76, '#cfe0ea', 3.1, true); for (const [z, h] of [[53, 25], [76, 31]]) { b.box(16.4, 0.6, 18.4, -78, h, z, '#ffffff'); b.box(16.6, 3.2, 18.6, -78, 0, z, '#8f7a66'); for (let i = 1; i < h / 3.1 - 1; i++) b.box(1.3, 0.9, 14, -86.4, i * 3.1 + 0.4, z, '#ffffff'); }
     b.floor(12, 45, -63, 0.01, 64, '#7cc054', { mat: 'grass', tex: 6 }); for (const z of [46, 56, 66, 76, 85]) tree(-62, z);
     // Muestra de piscina frente a LM3 Pool
     b.box(2.4, 0.5, 3.4, -39.9, 0, 45.6, '#ffffff', { r: 0.08, solid: true, cam: false }); b.floor(2.0, 3.0, -39.9, 0.51, 45.6, '#3fc4ea', { mat: 'pool' });
-    flush(b);
-  }
-
-  // ---------- Centro financiero ----------
-  const skyscraper = (b: Builder, x: number, z: number, w: number, d: number, h: number, c: string, base: string) => {
-    b.box(w + 0.8, 4.4, d + 0.8, x, 0, z, base, { solid: true }); b.box(w + 1.0, 0.4, d + 1.0, x, 4.4, z, '#f3efe6');
-    for (const s of [-1, 1]) { b.box(w - 2, 2.6, 0.1, x, 0.6, z + s * (d / 2 + 0.42), '#ffdca2', { mat: 'glow' }); b.box(0.1, 2.6, d - 2, x + s * (w / 2 + 0.42), 0.6, z, '#ffdca2', { mat: 'glow' }); }
-    b.tower(w, h, d, x, 4.8, z, c, 3); b.tower(w * 0.7, h * 0.28, d * 0.7, x, 4.8 + h, z, c, 3); b.box(w * 0.7 + 0.5, 0.6, d * 0.7 + 0.5, x, 4.8 + h * 1.28, z, base); b.cyl(0.05, 0.14, 8, x, 5.4 + h * 1.28, z, '#c9ced2', { seg: 6 });
-  };
-  {
-    const b = new Builder();
+    },
+    '-64,128': (b, x, z) => {
+      yard(b, x, z); shop(b, x + 2, z - 14.6, PI, 14, 2, '#e9e2d2', '#4f7a4a', 'PALTA Y PUNTO', '#2f4a3a', '#f3e9cf', 'Café de especialidad'); for (const [q, c, h] of [[-14, '#d9e4ea', 28], [17, '#f0d9c8', 22]] as const) { b.tower(13, h, 13, x + q, 0, z - 14, c, 3.1, true); b.box(13.4, 3.6, 13.4, x + q, 0, z - 14, '#6d7b86'); b.box(13.4, 0.5, 13.4, x + q, h, z - 14, '#ffffff'); }
+      faro(b, x - 15, z + 9); abrazo(b, x + 7, z + 9); b.floor(3, 26, x - 5, 0.02, z + 10, '#e6d3b0', { mat: 'tile', tex: 2 }); b.floor(40, 3, x, 0.02, z + 18, '#e6d3b0', { mat: 'tile', tex: 2 }); for (const q of [-20, -8, 0, 15, 20]) b.at(x + q, z + 21, q, () => palm(b, 6.5)); b.at(x + 7, z + 15.6, PI, () => bench(b)); b.at(x - 8, z + 14, PI / 2, () => bench(b));
+    },
+    '0,128': (b, x, z) => { b.floor(46, 46, x, 0.008, z, '#cdb07c', { mat: 'grass', tex: 6 }); b.at(x, z - 3, 0, () => huaca(b)); for (const s of [-1, 1]) for (let i = 0; i < 16; i++) { b.box(0.08, 1, 0.08, x - 22 + i * 2.93, 0, z + s * 22, '#6d4f36'); } for (const s of [-1, 1]) b.box(44, 0.06, 0.06, x, 0.85, z + s * 22, '#6d4f36'); sign('HUACA JULIANITA', '#5a3a20', '#ffe1a8', 7, 1.3, x + 9, 2.2, z + 22.1, 0, 'Más antigua que tu deuda'); b.box(7.2, 0.12, 0.1, x + 9, 1.45, z + 22, '#5a3a20'); for (const q of [6, 12]) b.box(0.16, 1.6, 0.16, x + q, 0, z + 22, '#5a3a20'); },
+    // Surquillo: la cuadra de comida
+    '64,-64': (b) => {
+    shop(b, 48.5, -48, 0, 13, 2, '#f0d2b0', '#2f8f74', 'CHIFA DRAGÓN GORDO', '#a3161c', '#ffd23f'); shop(b, 62.6, -48, 0, 14, 3, '#e9836a', '#d8433a', 'DOÑA GRASA BURGER', '#ffcf2e', '#7a1d12'); shop(b, 77.8, -48, 0, 15, 2, '#cfe2e6', '#2f7fd1', 'FARMA FELIZ', '#ffffff', '#1f8a4c');
+    shop(b, 52, -80, Math.PI, 16, 3, '#f2c25e', '#e4573d', 'BODEGA DOÑA LUCHA', '#d8433a', '#ffffff'); shop(b, 73, -80, Math.PI, 18, 4, '#b7cfa4', '#574c74', 'EL POLLO BRAVO', '#7a1d12', '#ffd23f', 'Pollos a la brasa');
+    b.floor(45, 17, 64, 0.01, -64, '#a9a59c', { mat: 'asphalt', tex: 8 }); for (let i = 0; i < 5; i++) parkedCar(b, 47 + i * 8, -64, i % 2 ? 0.0 : Math.PI, (['sedan', 'van', 'suv', 'hatch', 'sedan'] as CarType[])[i], ['#c9ced2', '#ffffff', '#27424f', '#e9a13b', '#8d2f2f'][i], 0);
+    },
+    // San Isidro: torres
+    '64,0': (b) => {
     skyscraper(b, 52, -11, 15, 15, 34, '#cfe0ff', '#41506b'); skyscraper(b, 75, -10, 17, 17, 48, '#ffe2c4', '#7c5540'); skyscraper(b, 53, 12, 16, 14, 42, '#d9f0ea', '#2f6f6a'); skyscraper(b, 76, 13, 15, 15, 30, '#f0d3da', '#6b4a5a');
     for (const [x, z] of [[64, 0], [64, 20], [64, -20], [43, 1], [85, 1]]) tree(x, z, 1);
-    flush(b);
-    const c = new Builder();
-    skyscraper(c, -11, 53, 16, 16, 38, '#e6dcff', '#4f4676'); skyscraper(c, 11.5, 52, 15, 15, 27, '#fff0cf', '#8a6a34'); skyscraper(c, -11, 76, 15, 15, 29, '#cfeadb', '#2f5f4f'); skyscraper(c, 11.5, 75, 17, 17, 44, '#d3e6f6', '#33506b');
+    },
+    '0,64': (b) => {
+    skyscraper(b, -11, 53, 16, 16, 38, '#e6dcff', '#4f4676'); skyscraper(b, 11.5, 52, 15, 15, 27, '#fff0cf', '#8a6a34'); skyscraper(b, -11, 76, 15, 15, 29, '#cfeadb', '#2f5f4f'); skyscraper(b, 11.5, 75, 17, 17, 44, '#d3e6f6', '#33506b');
     for (const [x, z] of [[0, 64], [0, 46], [0, 84], [-20, 64], [20, 64]]) tree(x, z, 1);
-    flush(c);
-  }
-  // Manzana de edificios 
-  {
-    const b = new Builder();
+    },
+    '64,64': (b) => {
     b.floor(9.5, 24, 46.2, 0.012, 64, '#efe4cf', { mat: 'tile', tex: 1.8 }); b.floor(16.5, 9.4, 49.6, 0.012, 46.3, '#6a6e75', { mat: 'asphalt', tex: 7 }); b.floor(5, 6, 39.6, 0.014, 46.2, '#6a6e75', { mat: 'asphalt', tex: 7 });
     for (let i = 0; i < 4; i++) b.floor(5, 0.12, 48, 0.03, 42 + i * 2.85, '#ffffff');
     parkedCar(b, 48.2, 43.4, Math.PI / 2, 'sport', '#d8302a', 0); parkedCar(b, 48.2, 49.1, Math.PI / 2, 'sedan', '#23303a', 0);
@@ -212,63 +195,94 @@ export function buildCity(scene: THREE.Scene): City {
     b.tower(15, 36, 22, 79, 0, 76, '#e9e2f5', 3.1, true); b.box(15.4, 4, 22.4, 79, 0, 76, '#5a5272'); b.tower(15, 26, 18, 79, 0, 51, '#ffe9d2', 3.1, true); b.box(15.4, 4, 18.4, 79, 0, 51, '#8a5a44');
     for (const z of [54, 60, 68, 74]) { b.box(1.9, 0.5, 1.9, 44, 0, z, '#ffffff', { r: 0.06, solid: true, cam: false }); b.ball(0.75, 44, 1.0, z, '#4f9a41', { seg: 12 }); }
     for (const z of [80, 85]) tree(47, z, 1); for (const z of [80, 85]) tree(58, z, 1);
-    flush(b);
-  }
+    },
+    // Lince: grifo
+    '64,128': (b, x, z) => { b.at(x, z + 9, 0, () => grifo(b, localSign(b, sign, 0))); shop(b, x - 14.5, z - 14.6, PI, 14, 3, '#cfe0c4', '#c4005a', 'HOSTAL EL SUSPIRO', '#c4005a', '#ffffff', 'Por horas o por siglos'); shop(b, x, z - 14.6, PI, 14, 2, '#f7e3b0', '#2f7fd1', 'LAVANDERÍA LA ESPUMA', '#2f7fd1', '#ffffff'); shop(b, x + 14.5, z - 14.6, PI, 14, 4, '#e9b7a6', '#1f8a4c', 'COPIAS E INTERNET', '#ffd23f', '#17101f', 'Se imprimen excusas'); },
+    // Gamarra: galerías
+    '128,-64': (b, x, z) => {
+      shop(b, x - 14.8, z + 14.6, 0, 14, 3, '#ffd98a', '#ff7a2b', 'JUGUERÍA VITAMÍNICA', '#ff7a2b', '#ffffff', 'Con yapa'); row(b, x + 7.3, z, 1, [14.5, 14.5], (w, i, put) => galeria(b, w - 0.2, 12, 5 + i, ['#d9e4ea', '#f3d2dc'][i], [[['GALERÍA EL REY', '#5b1fd0', '#ffd23f'], ['JEANS A S/ 20', '#17101f', '#d6ff3f'], ['MEDIAS X MAYOR', '#ff2e88', '#ffffff']], [['MUNDO POLO', '#d3122a', '#ffffff'], ['SE ESTAMPA TODO', '#ffd23f', '#17101f'], ['2 POR 1', '#35d6ff', '#17101f']]][i] as [string, string, string][], put));
+      row(b, x, z, -1, [15, 14, 15], (w, i, put) => galeria(b, w - 0.2, 12, 6 - i, ['#ffe2c4', '#cfeadb', '#e6dcff'][i], [[['TELAS DON HILO', '#1f8a4c', '#ffffff'], ['BUZOS', '#ff7a2b', '#ffffff']], [['TODO A 10', '#ff2e88', '#d6ff3f'], ['CASI TODO', '#17101f', '#ffffff']], [['IMPORTACIONES YA', '#2f5fb8', '#ffd23f'], ['REMATE FINAL N° 47', '#d3122a', '#ffffff']]][i] as [string, string, string][], put));
+      b.floor(44, 17, x, 0.01, z, '#a9a59c', { mat: 'asphalt', tex: 8 }); for (let i = 0; i < 8; i++) puesto(b, x - 19 + i * 5.4, z + (i % 2 ? 3 : -3), i, i);
+    },
+    '192,-64': (b, x, z) => {
+      for (const s of [1, -1] as const) row(b, x, z, s, [15, 14, 15], (w, i, put) => { const k = i + (s > 0 ? 0 : 3); galeria(b, w - 0.2, 12, 4 + ((k * 3) % 4), ['#f3d2dc', '#d9e4ea', '#fff0cf', '#cfeadb', '#ffe2c4', '#e6dcff'][k], [[['PLAZA DEL JEAN', '#2f5fb8', '#ffffff'], ['OFERTA', '#ffd23f', '#d3122a']], [['CHOMPAS LA ABUELA', '#8a2f5a', '#ffffff'], ['ABRIGAN DE VERDAD', '#17101f', '#d6ff3f']], [['ZAPATILLAS FLASH', '#17101f', '#35d6ff'], ['TALLA ÚNICA', '#ff2e88', '#ffffff']], [['BOTONES Y CIERRES', '#1f8a4c', '#ffd23f']], [['PIJAMAS ELEGANTES', '#5b1fd0', '#ffffff'], ['PARA SALIR', '#ff7a2b', '#ffffff']], [['GALERÍA LA ÑATA', '#d3122a', '#ffd23f']]][k] as [string, string, string][], put); });
+      b.floor(44, 17, x, 0.01, z, '#a9a59c', { mat: 'asphalt', tex: 8 }); for (let i = 0; i < 8; i++) puesto(b, x - 19 + i * 5.4, z + (i % 2 ? -3 : 3), i, i + 2);
+    },
+    // Centro de Lima: casonas, plaza y catedral
+    '128,0': (b, x, z) => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#c9604f', '#5a3320', 'SANGUCHES EL VIRREY', '#5a1f1a', '#ffd23f', 'Desde ayer'); centro(b, x, z, 1, [['NOTARÍA AL PASO', '#17101f', '#ffffff'], ['EMOLIENTE', '#1f8a4c', '#ffffff'], ['LIBRERÍA EL SELLO', '#2f5fb8', '#ffffff']], 14); },
+    '128,64': (b, x, z) => { centro(b, x, z, 4, [['TRÁMITES RAPIDÍSIMOS', '#d3122a', '#ffffff'], ['PELUQUERÍA GLAMUR', '#ff2e88', '#ffffff'], ['ÓPTICA VEO VEO', '#2f5fb8', '#ffffff']]); },
+    '192,64': (b, x, z) => { centro(b, x, z, 2, [['CINE DE LOS AÑOS', '#17101f', '#ffd23f'], ['BILLAR EL TACO', '#1f8a4c', '#ffffff'], ['SOMBREROS PEPE', '#5a3320', '#ffffff']]); },
+    '192,0': (b, x, z) => {
+      b.floor(46, 46, x, 0.01, z, '#cfc3ae', { mat: 'tile', tex: 3 }); b.at(x, z - 13, 0, () => catedral(b)); for (const [q, w] of [[-13, 11], [13, 11]]) { b.floor(w, 13, x + q, 0.02, z + 10, '#7cc054', { mat: 'grass', tex: 5 }); for (const k of [-4, 4]) for (const h of [5, 15]) b.at(x + q + k, z + h, h, () => palm(b, 6)); for (let i = 0; i < 14; i++) b.ball(0.3, x + q - w / 2 + (i * w) / 13, 0.18, z + 3.6, ['#ff5d6c', '#ffd23f', '#ffffff'][i % 3], { seg: 7 }); }
+      b.cyl(3.6, 3.9, 0.55, x, 0, z + 10, '#8d8478', { seg: 28, solid: true, cam: false }); b.cyl(3.3, 3.3, 0.04, x, 0.5, z + 10, '#3db7dd', { mat: 'pool', seg: 28 }); b.cyl(0.3, 0.6, 2, x, 0.4, z + 10, '#5d6a5c'); b.cyl(1.7, 0.4, 0.4, x, 2, z + 10, '#5d6a5c', { seg: 20 }); b.cyl(0.18, 0.25, 1.1, x, 2.3, z + 10, '#5d6a5c'); b.cyl(0.9, 0.2, 0.3, x, 3.3, z + 10, '#5d6a5c', { seg: 18 }); b.ball(0.3, x, 3.9, z + 10, '#d8a93a');
+      bandera(b, x - 7, z + 19); bandera(b, x + 7, z + 19); for (const q of [-5.6, 5.6]) b.at(x + q, z + 10, q > 0 ? -PI / 2 : PI / 2, () => bench(b));
+    },
+    // La Victoria, Rímac y San Juan de Lurigancho
+    '128,128': (b, x, z) => { estadio2(b, x, z); },
+    '192,128': (b, x, z) => { barrio(b, x, z, 7); }, '256,0': (b, x, z) => { barrio(b, x, z, 3); }, '256,128': (b, x, z) => { barrio(b, x, z, 14); },
+    '256,-64': (b, x, z) => { barrio(b, x, z, 6, () => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#f29bb8', '#d8433a', 'BROASTER EL CERRITO', '#d3122a', '#ffffff', 'Crocante con ají'); return 14; }); },
+    '256,64': (b, x, z) => { barrio(b, x, z, 10, () => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#a9cf7a', '#5b1fd0', 'PICARONES DOÑA POCHA', '#5b1fd0', '#ffd23f', 'Miel sin límite'); return 14; }); },
+  };
+  const estadio2 = (b: Builder, x: number, z: number) => { b.at(x, z, 0, () => estadio(b)); sign('ESTADIO DE LA CUADRA', '#17101f', '#ffd23f', 16, 1.8, x, 5.2, z + 21.05, 0, 'Hoy: solteros contra casados'); sign('ESTADIO DE LA CUADRA', '#17101f', '#ffd23f', 16, 1.8, x, 5.2, z - 21.05, PI); };
 
-  // ---------- Fondo: edificios bajos, torres lejanas y cerros ----------
-  {
-    const b = new Builder(), cols = ['#f0d2b0', '#d9e4ea', '#e9b7a6', '#cfe0c4', '#e6dcff', '#fff0cf'];
-    for (let i = 0; i < 12; i++) { const q = -94 + i * 17; b.tower(15, 10 + ((i * 53) % 24), 13, 115, 0, q, cols[i % 6], 3.2); if (q > -40) b.tower(15, 9 + ((i * 37) % 26), 13, q, 0, 115, cols[(i + 3) % 6], 3.2); }
-    for (let i = 0; i < 34; i++) { const a = -0.35 + (i / 34) * 2.35, d = 165 + ((i * 61) % 90), h = 30 + ((i * 97) % 78); b.tower(17, h, 17, Math.cos(a) * d + 40, 0, Math.sin(a) * d + 30, cols[i % 6], 4); }
-    for (const s of [-1, 1]) { b.block(260, 6, 1, 0, 0, s * (EDGE + 5.4), false); b.box(214, 1.1, 0.7, 0, 0, s * (EDGE + 5.3), '#4f9a41', { r: 0.2 }); }
-    b.block(1, 6, 260, EDGE + 5.4, 0, 0, false); b.box(0.7, 1.1, 210, EDGE + 5.3, 0, 0, '#4f9a41', { r: 0.2 });
-    for (const [x, z, sx, sy, c] of [[-60, -270, 130, 55, '#8fb765'], [70, -300, 150, 80, '#a3b56b'], [190, -250, 120, 62, '#8aab62'], [-190, -330, 110, 48, '#9db36c'], [-90, 330, 130, 50, '#9db36c']] as const) b.ball(1, x, -6, z, c, { s: [sx, sy, sx * 0.6], seg: 28 });
-    for (let i = 0; i < 12; i++) if (i % 5 !== 4) { const x = -96 + i * 17.5; b.box(11, 3.4, 9, x, 0, -117, cols[i % 6]); b.gable(12, 2, 10, x, 3.4, -117, '#a8472f', cols[i % 6]); }
-    group.add(b.build()); colliders.push(...b.colliders);
-    for (let i = 0; i < 44; i++) trees[i % 2].push([-104 + i * 5 + r() * 3, -128 - r() * 26, 1.2 + r(), r() * 6]);
-  }
-
-  // ---------- Árboles de vereda, postes, tachos ----------
-  const lampB = new Builder();
-  for (const cx of BLOCKS) for (const cz of BLOCKS) for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2, dx = Math.round(Math.sin(a)), dz = Math.round(Math.cos(a));
-    for (const t of [-14, 14]) {
-      const x = cx + dx * 25.2 + dz * t, z = cz + dz * 25.2 + dx * t;
-      if (Math.hypot(x - 39, z - 46) < 5) continue;
-      lamps.push([x + dx * 1.1, z + dz * 1.1]);
-      lampB.at(x, z, a, () => { lampB.cyl(0.06, 0.1, 5.2, 0, 0, 0, '#2f4a47', { seg: 8 }); lampB.cyl(0.16, 0.2, 0.4, 0, 0, 0, '#2f4a47', { seg: 8 }); lampB.box(0.09, 0.09, 1.3, 0, 5.1, 0.55, '#2f4a47'); lampB.box(0.3, 0.12, 0.6, 0, 5.02, 1.1, '#2f4a47', { r: 0.04 }); lampB.box(0.24, 0.05, 0.5, 0, 4.98, 1.1, '#ffe7b0', { mat: 'glow' }); lampB.block(0.24, 5, 0.24, 0, 0, 0, false); });
+  for (const cx of BX) for (const cz of BZ) cell(cx, cz, (b) => {
+    plan[cx + ',' + cz](b, cx, cz); const D = district(cx, cz), popular = cx >= 128 || cz === -128 && cx === 64, puestos = D === 'Gamarra' || D === 'La Victoria' || D === 'Rímac';
+    for (let i = 0; i < 4; i++) {
+      const a = (i * PI) / 2, dx = Math.round(Math.sin(a)), dz = Math.round(Math.cos(a));
+      for (const t of [-14, 14]) {
+        const x = cx + dx * 25.2 + dz * t, z = cz + dz * 25.2 + dx * t; if (Math.hypot(x - 39, z - 46) < 5) continue; lamps.push([x + dx * 1.1, z + dz * 1.1]);
+        b.at(x, z, a, () => { b.cyl(0.06, 0.1, 5.2, 0, 0, 0, '#2f4a47', { seg: 8 }); b.cyl(0.16, 0.2, 0.4, 0, 0, 0, '#2f4a47', { seg: 8 }); b.box(0.09, 0.09, 1.3, 0, 5.1, 0.55, '#2f4a47'); b.box(0.3, 0.12, 0.6, 0, 5.02, 1.1, '#2f4a47', { r: 0.04 }); b.box(0.24, 0.05, 0.5, 0, 4.98, 1.1, '#ffe7b0', { mat: 'glow' }); b.block(0.24, 5, 0.24, 0, 0, 0, false); });
+      }
+      if (!popular && !(cx === 64 && cz === 64)) for (const t of [-6, 6]) tree(cx + dx * 24.9 + dz * t, cz + dz * 24.9 + dx * t, 2, 0.9);
+      if (puestos) puesto(b, cx + dx * 24 + dz * 18, cz + dz * 24 + dx * 18, a, i + Math.round(cx / 64));
+      bins.push([cx + dx * 24.6 + dz * 17 * (puestos ? -1 : 1), cz + dz * 24.6 + dx * 17 * (puestos ? -1 : 1)]);
     }
-    if (!(cx === 64 && cz === 64)) for (const t of [-6, 6]) tree(cx + dx * 24.9 + dz * t, cz + dz * 24.9 + dx * t, 2, 0.9);
-    bins.push([cx + dx * 24.6 + dz * 17, cz + dz * 24.6 + dx * 17]);
-  }
-  for (const [x, z, h, t, c] of [[-91.2, -20, 0, 'suv', '#27424f'], [-91.2, 14, 0, 'hatch', '#ff8a5c'], [91.2, -50, Math.PI, 'sedan', '#8d2f2f'], [91.2, 10, Math.PI, 'van', '#f4f4f0'], [-10, 91.2, -Math.PI / 2, 'sedan', '#2f6fb0'], [12, -91.2, Math.PI / 2, 'suv', '#d9d2c5']] as const) parkedCar(lampB, x, z, h, t, c);
-  flush(lampB);
-  group.add(signs, plantTrees(trees));
+    if (popular) { cables(b, cx - 20.5, cz + 25.3, 1, 0, 3, 13.6); cables(b, cx + 25.3, cz - 20.5, 0, 1, 3, 13.6); }
+  });
+
+  // ---------- Tren elevado ----------
+  for (const cz of BZ) cell(TRAIN_X, cz, (b) => {
+    const x = TRAIN_X, C = '#cfcac0'; b.box(3, 0.8, 64, x, 6.3, cz, C); for (const s of [-1, 1]) { b.box(0.2, 0.75, 64, x + s * 1.5, 6.9, cz, '#e4dfd4'); b.box(0.1, 0.12, 64, x + s * 0.7, 7.1, cz, '#6d747b'); }
+    for (const t of [-21, -7, 7, 21]) { b.box(0.8, 6, 1.1, x, -0.12, cz + t, C, { r: 0.12, solid: true }); b.box(2.6, 0.5, 1.3, x, 5.85, cz + t, C); for (let i = 0; i < 4; i++) b.box(0.84, 0.2, 1.14, x, 0.3 + i * 0.4, cz + t, i % 2 ? '#17181a' : '#ffd23f'); }
+    if (cz === -64 || cz === 64) {
+      for (const s of [-1, 1]) { b.box(3.6, 0.5, 40, x + s * 3.6, 6.7, cz, '#e9e4da'); b.box(0.1, 1.1, 40, x + s * 5.3, 7.2, cz, '#1f8a4c'); for (const t of [-18, -6, 6, 18]) { b.cyl(0.22, 0.22, 6.7, x + s * 6.5, 0, cz + t, C, { solid: true, cam: false }); b.box(0.14, 3.4, 0.14, x + s * 5, 7.2, cz + t, '#1f8a4c'); } b.box(2.6, 0.5, 40, x + s * 5.4, 6.2, cz, C); }
+      b.box(11.6, 0.25, 40, x, 10.6, cz, '#1f8a4c'); const t = cz < 0 ? 'ESTACIÓN GAMARRA' : 'ESTACIÓN CENTRO'; for (const s of [-1, 1]) sign(t, '#1f8a4c', '#ffffff', 9, 1.1, x, 9.8, cz + s * 20.1, s > 0 ? 0 : PI, 'Línea 1 y media');
+    }
+  });
+  const train = new THREE.Group(); { const b = new Builder(); for (let i = 0; i < 4; i++) { const z = -22.5 + i * 15; b.box(2.7, 2.7, 14.2, 0, 0.35, z, '#f4f6f5', { r: 0.3 }); b.box(2.74, 0.5, 14, 0, 0.6, z, '#1f8a4c'); for (let k = 0; k < 6; k++) b.box(2.76, 0.95, 1.6, 0, 1.45, z - 5.5 + k * 2.2, k % 3 === 1 ? '#ffd23f' : '#22303a', { mat: 'gloss' }); } for (const s of [-1, 1]) b.box(2.2, 1.1, 0.1, 0, 1.4, s * 29.62, '#22303a', { mat: 'gloss' }); train.add(b.build()); } train.position.set(TRAIN_X, 7, 0); group.add(train);
+
+  // ---------- Bordes y cerros ----------
+  const edge = (b: Builder, x: number, z: number, i: number) => { const h = 6 + ((i * 53) % 17); b.tower(15, h, 13, x, 0, z, PINTA[(i * 3) % 8], 3.2); b.box(15.2, 0.4, 13.2, x, h, z, '#a7a29a'); b.cyl(0.7, 0.75, 1.5, x + 3, h + 0.4, z, '#1d1f22', { seg: 10 }); };
+  for (const cx of BX) for (const s of [-1, 1]) cell(cx, s * 180, (b) => { for (let i = 0; i < 4; i++) { const x = cx - 24 + i * 16; if (Math.abs(x - TRAIN_X) > 10) edge(b, x, s * 180, Math.round(cx / 64) * 5 + i + (s > 0 ? 40 : 0)); } if (s) b.box(3, 0.8, 90, TRAIN_X, 6.3, s * 205, '#cfcac0'); });
+  for (const cz of BZ) cell(309, cz, (b) => { for (let i = 0; i < 4; i++) b.at(309, cz - 24 + i * 16, PI / 2, () => edge(b, 0, 0, Math.round(cz / 64) * 7 + i + 90)); });
+  group.add(cerro(425, 40)); { const b = new Builder(); for (const [x, z, sx, sy, c] of [[60, -380, 150, 58, '#a58c69'], [230, -360, 140, 82, '#9c8361'], [390, -250, 130, 70, '#ab926e'], [420, 260, 130, 62, '#a58c69'], [230, 380, 150, 54, '#9c8361'], [40, 390, 120, 40, '#ab926e']] as const) b.ball(1, x, -8, z, c, { s: [sx, sy, sx * 0.6], seg: 24 }); const h = b.build(false); h.traverse((o) => { if (o instanceof THREE.Mesh) o.material = FAR; }); group.add(h); }
+  // Parapentes sobre el malecón
+  const flyers = [0, 1, 2].map((i) => { const b = new Builder(), c = ['#ff2e88', '#ffd23f', '#35d6ff'][i]; for (let k = -4; k <= 4; k++) b.box(1.05, 0.16, 2, k, 4.4 - k * k * 0.09, 0, k % 2 ? '#ffffff' : c, { rz: -k * 0.17 }); for (const k of [-3, 3]) b.box(0.03, 4.1, 0.03, k / 2, 0.6, 0, '#22252a', { rz: (-k / 3) * -0.62 }); b.ball(0.35, 0, 0.5, 0, c); b.ball(0.18, 0, 0.98, 0, '#8a5a35'); const m = b.build(false); group.add(m); return m; });
+  plantTrees(cells);
 
   // ---------- Semáforos ----------
-  const sg = new THREE.Group(), poles = new Builder();
-  const spots: { x: number; z: number; ns: boolean; ry: number }[] = [];
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if (hasSignal(i, j)) for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-    if (i - dx < 0 || i - dx > 3 || j - dz < 0 || j - dz > 3) continue; // por ahí no llega ninguna pista
-    const x = ROADS[i], z = ROADS[j];
+  const spots: { x: number; z: number; ns: boolean; ry: number }[] = [], poles = new Map<number, Builder>();
+  RX.forEach((x, i) => RZ.forEach((z, j) => { if (hasSignal(i, j)) for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    if (!inGrid(i - dx, j - dz)) continue; // por ahí no llega ninguna pista
     // Un poste por acceso, a la derecha del auto que llega en dirección (dx,dz)
-    const px = x - dx * 7.0 - dz * 6.9, pz = z - dz * 7.0 + dx * 6.9;
-    poles.at(px, pz, Math.atan2(-dx, -dz), () => { poles.cyl(0.07, 0.1, 4.6, 0, 0, 0, '#3a4046', { seg: 8 }); poles.box(3.2, 0.1, 0.1, -1.6, 4.5, 0, '#3a4046'); poles.box(0.4, 1.15, 0.3, -2.9, 3.7, 0, '#23272c', { r: 0.05 }); poles.block(0.24, 4, 0.24, 0, 0, 0, false); });
-    const a = Math.atan2(-dx, -dz); spots.push({ x: px - 2.9 * Math.cos(a), z: pz + 2.9 * Math.sin(a), ns: dz !== 0, ry: a });
-  }
-  flush(poles);
-  const bulb = new THREE.SphereGeometry(0.17, 10, 8), im = new THREE.InstancedMesh(bulb, new THREE.MeshBasicMaterial({ toneMapped: false }), spots.length * 3), M = new THREE.Matrix4(), C = new THREE.Color();
-  spots.forEach((s, i) => { for (let k = 0; k < 3; k++) { M.makeTranslation(s.x + Math.sin(s.ry) * 0.16, 4.62 - k * 0.34, s.z + Math.cos(s.ry) * 0.16); im.setMatrixAt(i * 3 + k, M); im.setColorAt(i * 3 + k, C.set('#222')); } });
-  sg.add(im); group.add(sg);
+    const px = x - dx * 7.0 - dz * 6.9, pz = z - dz * 7.0 + dx * 6.9, a = Math.atan2(-dx, -dz), b = poles.get(i) ?? new Builder(); poles.set(i, b);
+    b.at(px, pz, a, () => { b.cyl(0.07, 0.1, 4.6, 0, 0, 0, '#3a4046', { seg: 8 }); b.box(3.2, 0.1, 0.1, -1.6, 4.5, 0, '#3a4046'); b.box(0.4, 1.15, 0.3, -2.9, 3.7, 0, '#23272c', { r: 0.05 }); b.block(0.24, 4, 0.24, 0, 0, 0, false); });
+    spots.push({ x: px - 2.9 * Math.cos(a), z: pz + 2.9 * Math.sin(a), ns: dz !== 0, ry: a });
+  } })); for (const b of poles.values()) { group.add(b.build()); colliders.push(...b.colliders); }
+  const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial({ toneMapped: false }), spots.length * 3), M = new THREE.Matrix4(), C = new THREE.Color();
+  spots.forEach((s, i) => { for (let k = 0; k < 3; k++) { M.makeTranslation(s.x + Math.sin(s.ry) * 0.16, 4.62 - k * 0.34, s.z + Math.cos(s.ry) * 0.16); im.setMatrixAt(i * 3 + k, M); im.setColorAt(i * 3 + k, C.set('#222')); } }); group.add(im);
   scene.add(group);
+  let lit = '', cull = 0, clock = 0;
   return {
     group, colliders, bins, lamps,
-    signals: { group: sg, set(phase) { spots.forEach((s, i) => { const st = signalFor(s.ns, phase); ['#ff3b30', '#ffb020', '#34d26a'].forEach((c, k) => im.setColorAt(i * 3 + k, C.set(st === k ? c : '#24282c'))); }); im.instanceColor!.needsUpdate = true; } },
+    signals: { set(phase) { const now = `${signalFor(true, phase)}${signalFor(false, phase)}`; if (now === lit) return; lit = now; spots.forEach((s, i) => { const st = +now[s.ns ? 0 : 1]; ['#ff3b30', '#ffb020', '#34d26a'].forEach((c, k) => im.setColorAt(i * 3 + k, C.set(st === k ? c : '#24282c'))); }); im.instanceColor!.needsUpdate = true; } },
+    update(dt, x, z, view) {
+      clock += dt; const t = (clock * 15) % 900; train.position.z = t < 450 ? -225 + t : 675 - t; train.visible = Math.hypot(x - TRAIN_X, z - train.position.z) < view + 30;
+      flyers.forEach((f, i) => { const a = clock * 0.05 + i * 2.1; f.position.set(-140 + Math.sin(a * 1.7) * 22, 26 + i * 7 + Math.sin(a * 3) * 3, Math.sin(a) * 120); f.rotation.y = Math.cos(a) > 0 ? 0 : PI; });
+      if ((cull -= dt) > 0) return; cull = 0.3; for (const c of cells) { const d = Math.hypot(Math.max(0, Math.abs(c.x - x) - 32), Math.max(0, Math.abs(c.z - z) - 32)); c.group.visible = d < view; c.signs.visible = d < view * 0.5; }
+    },
   };
 }
-
-/** 0 rojo, 1 ámbar, 2 verde. Ciclo de 16 segundos. */
-export function signalFor(ns: boolean, t: number) { const p = (t + (ns ? 0 : 8)) % 16; return p < 6 ? 2 : p < 7.4 ? 1 : 0; }
 
 function bench(b: Builder) { for (let i = 0; i < 3; i++) b.box(1.7, 0.05, 0.13, 0, 0.44, -0.16 + i * 0.16, '#b5713f'); for (let i = 0; i < 2; i++) b.box(1.7, 0.13, 0.05, 0, 0.6 + i * 0.19, -0.27, '#b5713f'); for (const k of [-0.7, 0.7]) { b.box(0.07, 0.44, 0.46, k, 0, -0.02, '#2f4a47'); b.box(0.07, 0.5, 0.05, k, 0.4, -0.3, '#2f4a47'); } b.block(1.7, 0.9, 0.6, 0, 0, 0, false); }
 
@@ -293,10 +307,12 @@ function kiosk(b: Builder, sign: (t: string, bg: string, fg: string, w: number, 
   sign('AREPAS LA PANA', '#2f5fb8', '#ffffff', 3, 0.5, 0, 0.72, 22.2 + 0.77, 0);
 }
 
-function plantTrees(lists: [number, number, number, number][][]) {
-  const g = new THREE.Group(), r = rng(5);
+type Trees = [number, number, number, number][][];
+/** Una malla repetida por especie y por manzana, para poder ocultar las lejanas. */
+function plantTrees(cells: { group: THREE.Group; trees: Trees }[]) {
+  const r = rng(5);
   const blob = (rad: number, x: number, y: number, z: number, lo: string, hi: string) => {
-    const s = new THREE.IcosahedronGeometry(rad, 2), p = s.attributes.position, n = s.attributes.normal, col = new Float32Array(p.count * 3), a = new THREE.Color(lo), b = new THREE.Color(hi), c = new THREE.Color(), v = new THREE.Vector3();
+    const s = new THREE.IcosahedronGeometry(rad, TOUCH ? 1 : 2), p = s.attributes.position, n = s.attributes.normal, col = new Float32Array(p.count * 3), a = new THREE.Color(lo), b = new THREE.Color(hi), c = new THREE.Color(), v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i); const k = 1 + 0.09 * Math.sin(v.x * 7 / rad + 1) * Math.sin(v.y * 6 / rad) * Math.cos(v.z * 7 / rad);
       const l = v.length(); n.setXYZ(i, v.x / l, v.y / l, v.z / l); v.multiplyScalar(k); p.setXYZ(i, v.x + x, v.y * 0.88 + y, v.z + z);
@@ -311,12 +327,12 @@ function plantTrees(lists: [number, number, number, number][][]) {
     [trunk(2.1, 0.13), blob(1.05, 0, 2.95, 0, '#c4518a', '#ffb3d4'), blob(0.75, 0.62, 2.65, 0.25, '#b94a80', '#ff9fc8'), blob(0.7, -0.58, 2.75, -0.2, '#b94a80', '#ffa9ce')],
   ];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  lists.forEach((l, i) => {
-    const im = new THREE.InstancedMesh(mergeGeometries(kinds[i], false)!, foliage, l.length);
+  const geos = kinds.map((k) => mergeGeometries(k, false)!);
+  for (const c of cells) c.trees.forEach((l, i) => {
+    if (!l.length) return; const im = new THREE.InstancedMesh(geos[i], foliage, l.length);
     l.forEach(([x, z, s, a], k) => { m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, a), new THREE.Vector3(s, s * (0.92 + r() * 0.2), s)); im.setMatrixAt(k, m); });
-    im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); g.add(im);
+    im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); c.group.add(im);
   });
-  return g;
 }
 
 /** Halos y charcos de luz de los postes, visibles solo de noche. */
@@ -331,25 +347,3 @@ export function lampGlow(lamps: [number, number][]) {
   return { group: g, map, set(n: number) { const k = Math.max(0, (n - 0.25) / 0.75); g.visible = k > 0.01; mat.opacity = k * 0.62; pm.opacity = k * 0.9; } };
 }
 
-// ---------- Rutas para el GPS y el tránsito ----------
-export type Node = [number, number]; // índice en ROADS
-
-export function route(ax: number, az: number, bx: number, bz: number): [number, number][] {
-  // Cada punto se engancha a la pista más cercana y luego se busca el camino corto
-  const snap = (x: number, z: number) => {
-    const ix = ROADS.reduce((m, v, i) => (Math.abs(v - x) < Math.abs(ROADS[m] - x) ? i : m), 0), iz = ROADS.reduce((m, v, i) => (Math.abs(v - z) < Math.abs(ROADS[m] - z) ? i : m), 0);
-    const cl = (v: number) => Math.max(-96, Math.min(96, v));
-    if (Math.abs(ROADS[ix] - x) < Math.abs(ROADS[iz] - z)) { const z2 = cl(z), k = Math.min(2, Math.floor((z2 + 96) / 64)); return { p: [ROADS[ix], z2] as [number, number], ends: [[ix, k], [ix, k + 1]] as Node[] }; }
-    const x2 = cl(x), k = Math.min(2, Math.floor((x2 + 96) / 64)); return { p: [x2, ROADS[iz]] as [number, number], ends: [[k, iz], [k + 1, iz]] as Node[] };
-  };
-  const A = snap(ax, az), B = snap(bx, bz), man = (p: number[], q: number[]) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]);
-  if ((A.p[0] === B.p[0] || A.p[1] === B.p[1]) && man(A.p, B.p) < 64 && A.ends.some((e) => B.ends.some((f) => e[0] === f[0] && e[1] === f[1])) && A.ends.join() === B.ends.join()) return [A.p, B.p];
-  let best: [number, number][] = [], bd = 1e9;
-  for (const s of A.ends) for (const e of B.ends) {
-    const P = (n: Node): [number, number] => [ROADS[n[0]], ROADS[n[1]]], d = man(A.p, P(s)) + man(P(s), P(e)) + man(P(e), B.p);
-    if (d < bd - 0.01) { bd = d; const mid: Node = Math.abs(B.p[0] - ROADS[e[0]]) > 0.1 ? [s[0], e[1]] : [e[0], s[1]]; best = [A.p, P(s), P(mid), P(e), B.p]; }
-  }
-  return best.filter((p, i) => !i || man(p, best[i - 1]) > 0.5);
-}
-
-export { mats };

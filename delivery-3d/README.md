@@ -14,3 +14,12 @@ Simulador cómico de delivery en moto por una ciudad peruana de caricatura. El n
 | `src/actors/police.ts` | Patrulleros y persecución |
 | `src/world` | Ciudad, semáforos, huecos y rompemuelles |
 | `src/ui` | Pantallas, controles táctiles, minimapa y sonido |
+
+## Prueba 2
+
+- Ciudad de 30 manzanas en 11 distritos: `src/world/grid.ts` (plano, distritos, rampas, huecos, rutas), `src/world/city.ts` (manzanas), `src/world/lima.ts` (casonas, ladrillo, galerías, catedral, huaca, faro).
+- Tránsito en `src/actors/vehicles.ts`: buses, combis, mototaxis, taxis y repartidores de apps inventadas.
+- Reloj y estrellas por pedido (`STAR_AT` y `LIVES` en `src/game/data.ts`); tres pedidos perdidos cierran el turno.
+- Piruetas y combos en `src/game/tricks.ts` (Espacio o botón Truco).
+- Nombre y colores de la app del juego: `src/brand.ts`.
+- Robot: `npm test -- 1 legal | tramposo | acrobata`.

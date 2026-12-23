@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries, paint, type Box } from '../world/builder';
 import { canvasTex, mats } from '../world/materials';
 import { circleBox, lightMat } from './car';
+import { rampY } from '../world/grid';
+import { BRAND } from '../brand';
 import { Character, type Look } from './character';
 
 export const R = 0.31; // radio de la llanta
@@ -73,15 +75,15 @@ function steering(level: number) {
 }
 
 const logo = canvasTex(256, 256, (c) => {
-  c.fillStyle = '#ff2e88'; c.fillRect(0, 0, 256, 256); c.fillStyle = '#d6ff3f'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 92px "Arial Black", Arial, sans-serif';
-  c.save(); c.translate(128, 128); c.rotate(-0.1); c.lineWidth = 16; c.lineJoin = 'round'; c.strokeStyle = '#2a0a3a'; for (const [t, y] of [['¡AL', -42], ['TOQUE!', 44]] as const) { if (t.length > 4) c.font = '900 56px "Arial Black", Arial, sans-serif'; c.strokeText(t, 0, y); c.fillText(t, 0, y); } c.restore();
+  c.fillStyle = BRAND.main; c.fillRect(0, 0, 256, 256); c.fillStyle = BRAND.ink; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 92px "Arial Black", Arial, sans-serif';
+  c.save(); c.translate(128, 128); c.rotate(-0.1); c.lineWidth = 16; c.lineJoin = 'round'; c.strokeStyle = BRAND.edge; for (const [t, y] of [[BRAND.lines[0], -40], [BRAND.lines[1], 44]] as const) { if (t.length > 4) c.font = '900 52px "Arial Black", Arial, sans-serif'; c.strokeText(t, 0, y); c.fillText(t, 0, y); } c.restore();
 }, false);
 const logoMat = new THREE.MeshStandardMaterial({ map: logo, roughness: 0.7 });
 
 function bagMesh(level: number) {
-  const g = new THREE.Group(), w = [0.46, 0.5, 0.56][level], h = [0.44, 0.5, 0.58][level], d = [0.38, 0.42, 0.46][level], c = ['#c2527f', '#ff2e88', '#ff2e88'][level];
-  const p = [box(w, h, d, 0, 0, 0, c), box(w + 0.02, 0.05, d + 0.02, 0, h / 2 - 0.06, 0, level ? '#2a0a3a' : '#5d4a55')];
-  if (!level) p.push(box(w + 0.012, 0.055, d * 0.5, 0, -0.18, -d * 0.26, '#c7ccd1'), box(0.045, h * 0.8, 0.012, -w * 0.45, 0, -d / 2 - 0.006, '#c7ccd1'), box(0.13, 0.1, 0.014, w * 0.34, h * 0.24, -d / 2 - 0.004, '#c99a62'), box(w * 0.9, 0.02, d * 0.9, 0.02, h / 2 + 0.02, 0.01, '#c2527f', 0.1));
+  const g = new THREE.Group(), w = [0.46, 0.5, 0.56][level], h = [0.44, 0.5, 0.58][level], d = [0.38, 0.42, 0.46][level], c = [BRAND.worn, BRAND.main, BRAND.main][level];
+  const p = [box(w, h, d, 0, 0, 0, c), box(w + 0.02, 0.05, d + 0.02, 0, h / 2 - 0.06, 0, level ? BRAND.edge : '#5d4a55')];
+  if (!level) p.push(box(w + 0.012, 0.055, d * 0.5, 0, -0.18, -d * 0.26, '#c7ccd1'), box(0.045, h * 0.8, 0.012, -w * 0.45, 0, -d / 2 - 0.006, '#c7ccd1'), box(0.13, 0.1, 0.014, w * 0.34, h * 0.24, -d / 2 - 0.004, '#c99a62'), box(w * 0.9, 0.02, d * 0.9, 0.02, h / 2 + 0.02, 0.01, BRAND.worn, 0.1));
   if (level === 2) p.push(box(w + 0.015, 0.03, d + 0.015, 0, -h / 2 + 0.07, 0, '#f4f4f4'));
   const m = new THREE.Mesh(mergeGeometries(p, false)!, mats.matte); m.castShadow = true; g.add(m);
   const l = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.86, h * 0.72), logoMat); l.position.set(0, -0.03, -d / 2 - (level ? 0.004 : 0.002)); l.rotation.y = Math.PI; g.add(l);
@@ -90,10 +92,13 @@ function bagMesh(level: number) {
   return g;
 }
 
-export const HERO: Look = { body: 'm', skin: '#c98f63', hair: '#1f1612', hairStyle: 0, shirt: '#ff2e88', pants: '#33415e', shoes: '#f2f2f2' };
+export const HERO: Look = { body: 'm', skin: '#c98f63', hair: '#1f1612', hairStyle: 0, shirt: BRAND.main, pants: '#33415e', shoes: '#f2f2f2' };
 
 export interface MotoStats { max: number; acc: number; stop: number }
-export interface RideInput { gas: number; steer: number; drift: boolean }
+export interface RideInput { gas: number; steer: number; drift: boolean; trick?: boolean }
+/** Ángulo del caballito: zona que da puntos y punto en que te vas de espaldas. */
+export const WHEELIE = { from: 0.3, to: 0.98, crash: 1.2 };
+const G = 11.5;
 
 export class Moto {
   root = new THREE.Group();
@@ -105,13 +110,17 @@ export class Moto {
   stats: MotoStats = { max: 13, acc: 6, stop: 15 };
   /** Golpe del último cuadro, en m/s. */
   impact = 0; slip = 0; private y = 0; private vy = 0; private hop = 0; private lastV = 0; private pitch = 0;
+  /** Caballito e invertido, en radianes; superman de 0 a 1; giro en el aire. */
+  wheelie = 0; stoppie = 0; superman = 0; spin = 0; private wv = 0; private slope = 0; private ramp = 0; airT = 0;
+  /** Segundos que duró el salto que acaba de terminar, y si cayó mal. */
+  landed = 0; bad = false; vueltas = 0;
   fall = 0; private throwD = 2; private side = 1; wobble = 0; private t = 0;
 
   constructor() {
     this.root.add(this.lean); this.lean.add(this.front, this.wr, this.rider.root);
     this.rider.mode = 'ride';
     // Casco abierto
-    const hp = [clean(paint(new THREE.SphereGeometry(0.2, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), '#d6ff3f')), box(0.24, 0.018, 0.1, 0, 0.012, 0.19, '#2a0a3a', 0.2), box(0.07, 0.02, 0.3, 0, 0.196, -0.01, '#ff2e88')];
+    const hp = [clean(paint(new THREE.SphereGeometry(0.2, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), '#d6ff3f')), box(0.24, 0.018, 0.1, 0, 0.012, 0.19, '#2a0a3a', 0.2), box(0.07, 0.02, 0.3, 0, 0.196, -0.01, BRAND.main)];
     const hel = new THREE.Mesh(mergeGeometries(hp, false)!, mats.gloss); hel.position.set(0, 0.245, -0.012); hel.scale.set(1, 1.05, 1.06); hel.castShadow = true; this.rider.bones.head.add(hel);
     this.bite = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), new THREE.MeshStandardMaterial({ color: '#e8a53a', roughness: 0.6 })); this.bite.position.set(-0.015, -0.29, 0.03); this.bite.visible = false; this.rider.bones.foreR.add(this.bite);
     this.dress(0, 0);
@@ -129,23 +138,34 @@ export class Moto {
 
   get speed() { return this.vel.x * Math.sin(this.h) + this.vel.y * Math.cos(this.h); }
   get air() { return this.hop > 0.02; }
-  place(x: number, z: number, h: number, y: number) { this.pos.set(x, y, z); this.y = y; this.h = h; this.vel.set(0, 0); this.steer = this.hop = this.vy = this.fall = 0; this.sync(0); }
+  place(x: number, z: number, h: number, y: number) { this.pos.set(x, y, z); this.y = y; this.h = h; this.vel.set(0, 0); this.steer = this.hop = this.vy = this.fall = 0; this.calm(); this.sync(0); }
   jump(v: number) { if (!this.air) this.vy = v; }
-  crash(dist: number) { this.fall = 2; this.throwD = dist; this.side = Math.random() < 0.5 ? 1 : -1; }
+  private calm() { this.wheelie = this.stoppie = this.superman = this.spin = this.wv = this.airT = this.landed = this.ramp = 0; this.bad = false; }
+  crash(dist: number) { this.calm(); this.fall = 2; this.throwD = dist; this.side = Math.random() < 0.5 ? 1 : -1; }
 
   update(dt: number, inp: RideInput, boxes: Box[], groundY: (x: number, z: number) => number) {
-    this.t += dt; this.impact = 0;
+    this.t += dt; this.impact = 0; this.landed = 0;
     if (this.fall > 0) { this.fall = Math.max(0, this.fall - dt); this.vel.multiplyScalar(Math.exp(-dt * 3.2)); this.slide(dt, boxes); this.ground(dt, groundY); this.sync(dt); return; }
     const s = this.stats, fx = Math.sin(this.h), fz = Math.cos(this.h); let v = this.speed, lat = this.vel.x * fz - this.vel.y * fx;
     if (inp.gas > 0) v += (v < 0 ? s.stop : s.acc * Math.max(0, 1 - (Math.max(0, v) / s.max) ** 2) + (v > s.max ? -5 : 0)) * inp.gas * dt;
     else if (inp.gas < 0) v += (v > 0.3 ? -s.stop : v > -3 ? -4 : 0) * dt;
     else v -= Math.sign(v) * Math.min(Math.abs(v), (v > s.max ? 7 : 2.6) * dt);
     if (inp.drift) v -= Math.sign(v) * Math.min(Math.abs(v), 7 * dt);
+    // Piruetas: en el piso caballito o invertido, en el aire superman o vuelta
+    const T = !!inp.trick, ease = (a: number, b: number, k: number) => a + (b - a) * (1 - Math.exp(-dt * k)), nose = T && inp.gas < 0 && v > 3 && this.wheelie < 0.12;
+    if (this.air) {
+      const turn = T && Math.abs(inp.steer) > 0.35; if (turn) this.spin += Math.sign(inp.steer) * 8.2 * dt; else { const q = Math.round(this.spin / (Math.PI * 2)) * Math.PI * 2; this.spin = ease(this.spin, q, 7); }
+      this.superman = ease(this.superman, T && !turn ? 1 : 0, T ? 9 : 14); this.wheelie = ease(this.wheelie, 0, 5); this.wv = 0;
+    } else {
+      this.superman = ease(this.superman, 0, 14); const up = T && !nose && v > 3.2;
+      this.wv += ((up ? 3.4 : -3.8) + Math.max(0, this.wheelie - WHEELIE.to) * 5 - this.wv * 1.5 - (inp.gas < 0 ? 7 : 0)) * dt; this.wheelie += this.wv * dt; if (this.wheelie <= 0) { this.wheelie = 0; this.wv = Math.max(0, this.wv); }
+      this.stoppie = ease(this.stoppie, nose ? 0.62 : 0, nose ? 5 : 8);
+    }
     // Timón directo: responde rápido, y a más velocidad gira menos para que no se vaya
     const want = inp.steer + (this.wobble ? Math.sin(this.t * 5.3) * this.wobble : 0);
     this.steer += (want - this.steer) * (1 - Math.exp(-dt * (Math.abs(inp.steer) > 0.05 ? 9 : 16)));
     const a = Math.abs(v), rate = THREE.MathUtils.lerp(2.5, 1.25, Math.min(1, a / 19)) * Math.min(1, a / 2.6) * Math.sign(v || 1);
-    this.h += this.steer * rate * (inp.drift && a > 4 ? 1.55 : 1) * dt;
+    this.h += this.steer * rate * (this.air ? 0.35 : 1 - Math.min(0.5, this.wheelie * 0.6)) * (inp.drift && a > 4 ? 1.55 : 1) * dt;
     const nfx = Math.sin(this.h), nfz = Math.cos(this.h), wx = fx * v + fz * lat, wz = fz * v - fx * lat;
     const nv = wx * nfx + wz * nfz; let nl = wx * nfz - wz * nfx; nl *= Math.exp(-dt * (inp.drift ? 2.4 : 13));
     const keep = Math.sign(nv || 1) * Math.min(Math.abs(v), Math.hypot(nv, nl));
@@ -155,7 +175,7 @@ export class Moto {
 
   private slide(dt: number, boxes: Box[]) {
     this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt;
-    for (const off of [0.5, -0.4]) { const cx = this.pos.x + Math.sin(this.h) * off, cz = this.pos.z + Math.cos(this.h) * off; for (const b of boxes) { if (b.y1 < 0.3 || b.y0 > 1.4) continue; const hit = circleBox(cx, cz, 0.36, b); if (hit) this.bounce(hit.nx, hit.nz, hit.d, off); } }
+    for (const off of [0.5, -0.4]) { const cx = this.pos.x + Math.sin(this.h) * off, cz = this.pos.z + Math.cos(this.h) * off; for (const b of boxes) { if (b.y1 < 0.3 || b.y0 > 1.4 || b.y1 < this.pos.y) continue; const hit = circleBox(cx, cz, 0.36, b); if (hit) this.bounce(hit.nx, hit.nz, hit.d, off); } }
   }
   /** Choque contra algo que se mueve a (ox, oz). Resbala por los lados y solo frena si es de frente. */
   bounce(nx: number, nz: number, d: number, off: number, ox = 0, oz = 0) {
@@ -163,27 +183,46 @@ export class Moto {
     if (vn < 0) { this.impact = Math.max(this.impact, -vn); this.vel.x -= nx * vn * 1.1; this.vel.y -= nz * vn * 1.1; const side = nx * Math.cos(this.h) - nz * Math.sin(this.h); this.h += side * Math.sign(off) * Math.min(0.06, -vn * 0.012); }
   }
   private ground(dt: number, groundY: (x: number, z: number) => number) {
-    this.y += (groundY(this.pos.x, this.pos.z) - this.y) * (1 - Math.exp(-dt * 14));
-    if (this.vy || this.hop > 0) { this.hop += this.vy * dt; this.vy -= 13 * dt; if (this.hop <= 0) { this.hop = 0; this.vy = 0; } }
+    const base = groundY(this.pos.x, this.pos.z), v = Math.abs(this.speed), ramp = rampY(this.pos.x, this.pos.z);
+    if (!this.air && ramp > 0) {
+      // Sube por la rampa y despega en la punta
+      if (ramp < this.ramp && this.slope > 0 && v > 5.5) { this.hop = this.ramp; this.y = base; this.vy = Math.min(8, 1.4 + v * 0.36); this.ramp = this.slope = 0; }
+      else { this.slope = ramp > this.ramp ? 1 : -1; this.ramp = ramp; this.y += (base + ramp - this.y) * (1 - Math.exp(-dt * 30)); }
+    } else { this.ramp = this.slope = 0; this.y += (base - this.y) * (1 - Math.exp(-dt * 14)); }
+    if (this.vy || this.hop > 0) {
+      this.hop += this.vy * dt; this.vy -= G * dt; this.airT += dt;
+      if (this.hop <= 0) {
+        this.hop = 0; this.vy = 0; this.landed = this.airT; this.airT = 0; const full = Math.PI * 2, n = Math.round(this.spin / full);
+        this.bad = this.superman > 0.45 || Math.abs(this.spin - n * full) > 1; this.vueltas = Math.abs(n); this.spin = 0;
+      }
+    }
     this.pos.y = this.y + this.hop;
   }
 
   private sync(dt: number) {
     const v = this.speed, acc = dt ? (v - this.lastV) / dt : 0, k = 1 - Math.exp(-dt * 9), down = this.fall > 0 ? Math.min(1, (2 - this.fall) * 4, this.fall * 2.2) : 0; this.lastV = v;
-    this.root.position.copy(this.pos); this.root.rotation.y = this.h;
+    this.root.position.copy(this.pos); this.root.rotation.y = this.h + this.spin;
     const lean = -this.steer * Math.min(1, Math.abs(v) / 8) * 0.5; this.lean.rotation.z += (lean - this.lean.rotation.z) * k; if (down) this.lean.rotation.z = this.side * 1.35 * down;
-    this.pitch += (THREE.MathUtils.clamp(-acc * 0.012, -0.11, 0.09) - this.vy * 0.06 - this.pitch) * k; this.lean.rotation.x = this.pitch;
-    this.lean.position.y = Math.abs(v) > 0.3 && !down ? Math.sin(this.t * 31) * 0.004 : 0;
+    this.pitch += (THREE.MathUtils.clamp(-acc * 0.012, -0.11, 0.09) - this.vy * 0.06 - this.pitch) * k; const tilt = this.pitch - this.wheelie + this.stoppie, S = Math.sin(tilt), C = Math.cos(tilt), pz = this.stoppie > 0.03 ? FRONT : REAR; this.lean.rotation.x = tilt;
+    const lift = this.wheelie + this.stoppie > 0.03 ? 1 : 0; this.lean.position.z = lift * (pz - (R * S + pz * C));
+    this.lean.position.y = Math.abs(v) > 0.3 && !down ? Math.sin(this.t * 31) * 0.004 : 0; this.lean.position.y += lift * (R - (R * C - pz * S));
     this.front.rotation.y = this.steer * 0.42 * (1 - Math.min(0.75, Math.abs(v) / 20)); this.wf.rotation.x += (v * dt) / R; this.wr.rotation.x += (v * dt) / R;
     // El jinete sale volando y vuelve
     const r = this.rider.root;
     if (this.fall > 0) {
       const e = 2 - this.fall, f = Math.min(1, e / 0.75), back = THREE.MathUtils.smoothstep(e, 1.45, 2), d = this.throwD * f * (1 - back);
-      this.lean.rotation.x = 0; r.rotation.set(f < 1 ? f * Math.PI * 2 - 0.1 : THREE.MathUtils.lerp(-1.45, 0, Math.min(1, Math.max(0, (e - 1.15) / 0.3))), 0, -this.lean.rotation.z);
+      this.lean.rotation.x = this.lean.position.z = 0; r.rotation.set(f < 1 ? f * Math.PI * 2 - 0.1 : THREE.MathUtils.lerp(-1.45, 0, Math.min(1, Math.max(0, (e - 1.15) / 0.3))), 0, -this.lean.rotation.z);
       const wy = f < 1 ? Math.sin(f * Math.PI) * 1.5 + 0.2 : 0.16 * (1 - back) + 0.2 * back, c = Math.cos(this.lean.rotation.z), s2 = Math.sin(this.lean.rotation.z);
       r.position.set(s2 * wy, c * wy, d - 0.12); this.rider.mode = e < 1.15 ? 'fly' : 'ride';
-    } else { r.position.set(0, 0.24, -0.14); r.rotation.set(0, 0, 0); if (this.rider.mode === 'fly') this.rider.mode = 'ride'; }
+    } else { const q = this.superman; r.position.set(0, 0.24 + q * 0.95, -0.14 - q * 0.55); r.rotation.set(q * 1.2, 0, 0); if (this.rider.mode === 'fly') this.rider.mode = 'ride'; }
     this.bite.visible = this.rider.hand === 'eat'; this.rider.bones.spine.updateMatrixWorld(); this.rider.update(dt);
   }
   biteColor(c: string) { (this.bite.material as THREE.MeshStandardMaterial).color.set(c); }
+}
+
+/** Moto completa y quieta, en una sola pieza: para los repartidores del tránsito. */
+export function stillMoto(level: number, color: string) {
+  const old = { ...STYLE[level] }; Object.assign(STYLE[level], { main: color, tank: color }); const b = body(level), s = steering(level), w = wheel(level); Object.assign(STYLE[level], old);
+  const at = (z: number) => { const g = w.clone(); g.translate(0, R, z); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return clean(g); };
+  return { solid: mergeGeometries([b.solid, s.solid, at(FRONT), at(REAR)], false)!, lights: mergeGeometries([b.lights, s.lights], false)! };
 }

@@ -1,13 +1,16 @@
 // Interfaz: pedido, dinero, medidores, minimapa, globos de diálogo y tarjetas.
 import * as THREE from 'three';
 import type { Box } from '../world/builder';
-import { EDGE, HALF, ROADS } from '../world/city';
+import { TOUCH } from '../device';
+import { BX, BZ, HALF, RX, RZ, X0, X1, Z0, Z1, type Mark } from '../world/grid';
+
+const PX = (v: number) => (v + 150) * 2, PZ = (v: number) => (v + 215) * 2;
 
 const ui = document.getElementById('ui')!;
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '', parent: HTMLElement = ui) {
   const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; parent.append(e); return e;
 }
-export const TOUCH = matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)').matches || location.hash === '#testtouch';
+export { TOUCH };
 const clock = (h: number) => { const m = Math.floor((h % 1) * 12) * 5, hh = Math.floor(h) % 24; return `${((hh + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${hh < 12 ? 'a. m.' : 'p. m.'}`; };
 const ICONS = {
   hambre: '<path d="M7 3v8a3 3 0 0 0 2 2.8V21h2v-7.2A3 3 0 0 0 13 11V3h-1.6v6h-.9V3H9.500v6h-.9V3zM16 3c-1.600 1.200-2.300 4-2.300 7 0 1.800.6 3 1.500 3.500V21h2V3z"/>',
@@ -17,11 +20,18 @@ const ICONS = {
 };
 export type Meter = keyof typeof ICONS;
 
+const STAR = '<svg viewBox="0 0 24 24"><path d="M12 1.600l3.200 6.700 7.300.9-5.400 5 1.500 7.300L12 17.900l-6.600 3.600 1.500-7.300-5.400-5 7.300-.9z"/></svg>';
+const five = (n: number) => `<div class="five" style="--n:${n}">${STAR.repeat(5)}</div>`;
+
 interface Bubble { e: HTMLElement; at: () => THREE.Vector3; t: number }
 
 export class Hud {
   private goal = el('div', 'goal', '<b></b><span></span><div class="bar"><i></i></div>');
-  private money = el('div', 'money', '<div class="num"></div><p class="st"></p><p></p>');
+  private money = el('div', 'money', `<div class="num"></div><div class="st"><div class="rate"><span>★★★★★</span><i>★★★★★</i></div><b></b></div><p></p>`);
+  private clock = el('div', 'clock', `<small></small><div class="num"></div><div class="five">${STAR.repeat(5)}</div><p></p>`);
+  private combo = el('div', 'combo', '<b></b><div class="num"></div><div class="bar"><i></i></div>');
+  private balance = el('div', 'balance', '<i></i>');
+  private zoneEl?: HTMLElement;
   private meters = el('div', 'meters', (Object.keys(ICONS) as Meter[]).map((k) => `<div class="m ${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${k[0].toUpperCase() + k.slice(1)}</span><div class="bar"><i></i></div></div>`).join(''));
   private prompt = el('button', 'prompt', `${TOUCH ? '' : '<kbd>E</kbd>'}<span></span>`);
   private help = el('div', 'help');
@@ -33,20 +43,34 @@ export class Hud {
   onPrompt?: () => void;
 
   constructor() {
-    this.map.width = this.map.height = 352; this.prompt.hidden = this.chase.hidden = true; this.prompt.onclick = () => this.onPrompt?.();
-    if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> come del pedido &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> derrapa &nbsp; <kbd>Esc</kbd> pausa';
+    this.map.width = this.map.height = 352; this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = true; this.prompt.onclick = () => this.onPrompt?.();
+    if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> come del pedido &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> pirueta &nbsp; <kbd>Q</kbd> derrapa<br> <kbd>Esc</kbd> pausa';
   }
   private text(e: Element, key: string, v: string) { if (this.last[key] !== v) { this.last[key] = v; e.textContent = v; } }
   private width(e: HTMLElement, key: string, v: number) { const s = Math.round(v) + '%'; if (this.last[key] !== s) { this.last[key] = s; e.style.width = s; } }
 
-  visible(on: boolean) { for (const e of [this.goal, this.money, this.map, this.help, this.meters, this.speed]) e.hidden = !on; if (!on) this.prompt.hidden = this.chase.hidden = true; }
+  visible(on: boolean) { for (const e of [this.goal, this.money, this.map, this.help, this.meters, this.speed]) e.hidden = !on; if (!on) { this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = true; this.zoneEl?.remove(); } }
   setGoal(a: string, b: string, k: number | null) { this.text(this.goal.children[0], 'g', a); this.text(this.goal.children[1], 'g2', b); const br = this.goal.children[2] as HTMLElement; br.hidden = k === null; if (k !== null) { this.width(br.firstElementChild as HTMLElement, 'gb', k * 100); br.classList.toggle('low', k < 0.25); } }
   setMoney(cash: number, stars: number, day: number, hour: number, dt: number) {
     const d = cash - this.shown; this.shown = Math.abs(d) < 0.04 ? cash : this.shown + d * Math.min(1, dt * 7);
-    this.text(this.money.children[0], 'm', 'S/ ' + this.shown.toFixed(2)); this.text(this.money.children[1], 's', '★ ' + stars.toFixed(1)); this.text(this.money.children[2], 'd', `Día ${day}, ${clock(hour)}`);
+    this.text(this.money.children[0], 'm', 'S/ ' + this.shown.toFixed(2)); this.text(this.money.querySelector('b')!, 's', stars.toFixed(1)); this.width(this.money.querySelector('i')!, 'sw', stars * 20); this.text(this.money.children[2], 'd', `Día ${day}, ${clock(hour)}`);
   }
   setMeters(v: Record<Meter, number | null>) { (Object.keys(ICONS) as Meter[]).forEach((k, i) => { const m = this.meters.children[i] as HTMLElement, n = v[k]; m.hidden = n === null; if (n === null) return; this.width(m.querySelector('i')!, 'm' + k, n); m.classList.toggle('low', k === 'sospecha' ? n > 45 : n < 30); }); }
   setSpeed(v: number) { this.text(this.speed.children[0], 'v', String(Math.round(v))); }
+  /** Reloj y estrellas del pedido: lo más visible de la pantalla. */
+  setClock(o: { left: number; stars: number; got: boolean; far: number } | null, lost: number, lives: number) {
+    const c = this.clock; c.hidden = !o; if (!o) return; const s = Math.ceil(o.left); this.text(c.children[0], 'k0', `${o.got ? 'Entrega' : 'Recoge'}, a ${o.far} m`); this.text(c.children[1], 'k1', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    const st = c.children[2] as HTMLElement; st.hidden = !o.got; if (this.last.k2 !== String(o.stars)) { this.last.k2 = String(o.stars); [...st.children].forEach((e, i) => e.classList.toggle('off', i >= o.stars)); }
+    this.text(c.children[3], 'k3', lost ? `Perdidos: ${lost} de ${lives}` : ''); (c.children[3] as HTMLElement).hidden = !lost; c.classList.toggle('hot', o.left < 15); c.classList.toggle('mid', o.got && o.stars < 4 && o.left >= 15);
+  }
+  dropStar() { this.clock.classList.remove('hit'); void this.clock.offsetWidth; this.clock.classList.add('hit'); }
+  /** Estrellas gigantes al terminar un pedido. */
+  splash(n: number, text: string) { document.querySelector('.splash')?.remove(); const e = el('div', 'splash', five(n) + '<b></b>'); [...e.firstElementChild!.children].forEach((s, i) => { s.classList.toggle('off', i >= n); (s as SVGElement).style.animationDelay = i * 0.12 + 's'; }); e.lastElementChild!.textContent = text; setTimeout(() => e.remove(), 2300); }
+  setCombo(c: { name: string; pts: number; mult: number; left: number } | null, tilt: number | null = null) {
+    this.combo.hidden = !c; if (c) { this.text(this.combo.children[0], 'c0', c.name); this.text(this.combo.children[1], 'c1', `${c.pts} x${c.mult}`); this.width(this.combo.querySelector('i')!, 'c3', c.left * 100); }
+    this.balance.hidden = tilt === null; if (tilt !== null) { (this.balance.firstElementChild as HTMLElement).style.left = Math.min(100, tilt * 100) + '%'; this.balance.classList.toggle('hot', tilt > 0.82); }
+  }
+  zone(name: string) { this.zoneEl?.remove(); const e = (this.zoneEl = el('div', 'zone')); e.textContent = name; setTimeout(() => e.remove(), 2600); }
   setPrompt(t: string | null) { this.prompt.hidden = !t; if (t) this.text(this.prompt.lastElementChild!, 'p', t); }
   setChase(a: string | null, b = '') { this.chase.hidden = !a; if (a) { this.text(this.chase.children[0], 'c', a); this.text(this.chase.children[1], 'c2', b); } }
   float(t: string, bad = false) { const f = el('div', 'float' + (bad ? ' neg' : '')); f.textContent = t; setTimeout(() => f.remove(), 1700); }
@@ -65,22 +89,23 @@ export class Hud {
     });
   }
 
-  /** Dibuja una vez el plano del barrio; 2 px por metro. */
-  bakeMap(boxes: Box[], bumps: { x: number; z: number; ns: boolean }[]) {
-    const c = this.base; c.width = c.height = 600; const g = c.getContext('2d')!, X = (v: number) => (v + 150) * 2;
-    g.fillStyle = '#241a30'; g.fillRect(0, 0, 600, 600); g.fillStyle = '#1d4e78'; g.fillRect(0, 0, X(-113), 600);
-    g.fillStyle = '#5a4b70'; g.fillRect(X(-EDGE), X(-EDGE), EDGE * 4, EDGE * 4);
-    for (const cx of [-64, 0, 64]) for (const cz of [-64, 0, 64]) { g.fillStyle = cx === 0 && cz === 0 ? '#2f5b3f' : '#33263f'; g.fillRect(X(cx - 26), X(cz - 26), 104, 104); }
-    g.strokeStyle = '#8b7aa3'; g.lineWidth = 1; g.setLineDash([5, 5]); for (const r of ROADS) { g.beginPath(); g.moveTo(X(r), X(-96)); g.lineTo(X(r), X(96)); g.moveTo(X(-96), X(r)); g.lineTo(X(96), X(r)); g.stroke(); }
-    for (const b of boxes) if (b.y1 > 2.6 && b.y0 < 1 && b.x1 - b.x0 > 5 && b.z1 - b.z0 > 5 && b.x1 - b.x0 < 60 && b.z1 - b.z0 < 60) { g.fillStyle = '#48375a'; g.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * 2, (b.z1 - b.z0) * 2); }
-    g.fillStyle = '#ffd23f'; for (const b of bumps) g.fillRect(X(b.x) - (b.ns ? 11 : 2), X(b.z) - (b.ns ? 2 : 11), b.ns ? 22 : 4, b.ns ? 4 : 22);
+  /** Dibuja una vez el plano de la ciudad; 2 px por metro. */
+  bakeMap(boxes: Box[], bumps: Mark[], ramps: Mark[]) {
+    const c = this.base; c.width = 980; c.height = 860; const g = c.getContext('2d')!;
+    g.fillStyle = '#241a30'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#1d4e78'; g.fillRect(0, 0, PX(-113), c.height); g.fillStyle = '#5a4b70'; g.fillRect(PX(X0), PZ(Z0), (X1 - X0) * 2, (Z1 - Z0) * 2);
+    for (const cx of BX) for (const cz of BZ) { g.fillStyle = cx === 0 && cz === 0 ? '#2f5b3f' : '#33263f'; g.fillRect(PX(cx - 26), PZ(cz - 26), 104, 104); }
+    g.strokeStyle = '#8b7aa3'; g.lineWidth = 1; g.setLineDash([5, 5]); for (const r of RX) { g.beginPath(); g.moveTo(PX(r), PZ(Z0)); g.lineTo(PX(r), PZ(Z1)); g.stroke(); } for (const r of RZ) { g.beginPath(); g.moveTo(PX(X0), PZ(r)); g.lineTo(PX(X1), PZ(r)); g.stroke(); }
+    for (const b of boxes) if (b.y1 > 2.6 && b.y0 < 1 && b.x1 - b.x0 > 5 && b.z1 - b.z0 > 5 && b.x1 - b.x0 < 60 && b.z1 - b.z0 < 60) { g.fillStyle = '#48375a'; g.fillRect(PX(b.x0), PZ(b.z0), (b.x1 - b.x0) * 2, (b.z1 - b.z0) * 2); }
+    g.fillStyle = '#ffd23f'; for (const b of bumps) g.fillRect(PX(b.x) - (b.ns ? 11 : 2), PZ(b.z) - (b.ns ? 2 : 11), b.ns ? 22 : 4, b.ns ? 4 : 22);
+    // Rampas: triángulo rosado
+    g.fillStyle = '#ff2e88'; for (const b of ramps) { const x = PX(b.x), y = PZ(b.z); g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 6); g.lineTo(x - 7, y + 6); g.fill(); }
   }
   drawMap(px: number, pz: number, yaw: number, path: [number, number][], marks: { x: number; z: number; c: string }[], icons: { x: number; z: number; c: string; t: string; near?: boolean }[]) {
-    const g = this.map.getContext('2d')!, S = 352, z = 1.75, P = (v: number) => (v + 150) * 2;
+    const g = this.map.getContext('2d')!, S = 352, z = 1.75;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#241a30'; g.fillRect(0, 0, S, S); g.save();
-    g.translate(S / 2, S / 2 + 34); g.rotate(yaw + Math.PI); g.scale(z, z); g.translate(-P(px), -P(pz)); g.drawImage(this.base, 0, 0);
-    if (path.length > 1) { g.strokeStyle = '#d6ff3f'; g.lineWidth = HALF; g.lineJoin = g.lineCap = 'round'; g.beginPath(); path.forEach(([x, y], i) => (i ? g.lineTo(P(x), P(y)) : g.moveTo(P(x), P(y)))); g.stroke(); }
-    for (const m of marks) { g.fillStyle = m.c; g.beginPath(); g.arc(P(m.x), P(m.z), 4, 0, 7); g.fill(); }
+    g.translate(S / 2, S / 2 + 34); g.rotate(yaw + Math.PI); g.scale(z, z); g.translate(-PX(px), -PZ(pz)); g.drawImage(this.base, 0, 0);
+    if (path.length > 1) { g.strokeStyle = '#d6ff3f'; g.lineWidth = HALF; g.lineJoin = g.lineCap = 'round'; g.beginPath(); path.forEach(([x, y], i) => (i ? g.lineTo(PX(x), PZ(y)) : g.moveTo(PX(x), PZ(y)))); g.stroke(); }
+    for (const m of marks) { g.fillStyle = m.c; g.beginPath(); g.arc(PX(m.x), PZ(m.z), 4, 0, 7); g.fill(); }
     g.restore();
     for (const k of icons) {
       const a = yaw + Math.PI, dx = (k.x - px) * 2 * z, dy = (k.z - pz) * 2 * z; let sx = dx * Math.cos(a) - dy * Math.sin(a), sy = dx * Math.sin(a) + dy * Math.cos(a) + 34; const q = Math.hypot(sx, sy); if (q > 150) { if (k.near) continue; sx *= 150 / q; sy *= 150 / q; }

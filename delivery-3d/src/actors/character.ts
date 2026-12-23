@@ -16,7 +16,7 @@ export interface Look {
 
 export type Mode = 'idle' | 'walk' | 'run' | 'sit' | 'type' | 'cheer' | 'sad' | 'dodge' | 'talk' | 'ride' | 'fly' | 'stand' | 'angry';
 /** Lo que hace la mano derecha mientras maneja. */
-export type Hand = 'bar' | 'eat' | 'shake';
+export type Hand = 'bar' | 'eat' | 'shake' | 'super';
 
 const B = ['hips', 'spine', 'head', 'armL', 'foreL', 'armR', 'foreR', 'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR', 'eyes'] as const;
 type BoneName = (typeof B)[number];
@@ -289,6 +289,7 @@ export class Character {
         const h = this.hand, w = Math.sin(t * 16);
         p = { hy: -0.33, sx: 0.2 + br * 0.01, nx: -0.12, lLx: -1.12, lRx: -1.12, kLx: 1.42, kRx: 1.42, tLx: -0.2, tRx: -0.2, lz: 0.3, aLx: -0.95, fLx: -0.5, aLz: 0.2,
           aRx: h === 'eat' ? -1.15 + w * 0.05 : h === 'shake' ? -2.5 + w * 0.3 : -0.95, fRx: h === 'eat' ? -2.05 : h === 'shake' ? -0.7 + w * 0.25 : -0.5, aRz: h === 'eat' ? 0.12 : -0.2 };
+        if (h === 'super') p = { hy: 0, sx: -0.15, nx: -0.5, aLx: -2.5, aRx: -2.5, aLz: 0.25, aRz: -0.25, fLx: -0.1, fRx: -0.1, lLx: 0.12 + w * 0.08, lRx: 0.12 - w * 0.08, kLx: 0.1, kRx: 0.1 };
         if (h === 'eat') p.nx = 0.06 + w * 0.05; if (h === 'shake') { p.ny = -0.5; p.sy = -0.15; }
         break;
       }

@@ -1,7 +1,7 @@
 // Todo el contenido del juego: locales, clientes, policías, mejoras y frases.
 import type { MotoStats } from '../actors/moto';
+export { APP } from '../brand';
 
-export const APP = 'Al Toque';
 export const HERO_NAME = 'Wilmer';
 /** Ahorro que cierra la historia de la prueba. */
 export const TICKET = 350;
@@ -14,6 +14,12 @@ export const RESTS: Rest[] = [
   { id: 'bodega', name: 'Bodega Doña Lucha', x: 52, z: -92.4, foods: [{ name: 'Pan con chicharrón', bites: ['un camotito', 'la sarsa', 'un chicharrón', 'medio pan', 'casi todo el pan'], color: '#c9803a' }] },
   { id: 'pollo', name: 'El Pollo Bravo', x: 73, z: -92.4, foods: [{ name: 'Pollo entero con papas', bites: ['una papita', 'la ensalada', 'un ala', 'una pierna', 'medio pollo'], color: '#d98a2b' }] },
   { id: 'ceviche', name: 'Cevichería El Puerto', x: -35.6, z: 66, foods: [{ name: 'Ceviche mixto', bites: ['un choclito', 'la cancha', 'el camote', 'los langostinos', 'medio ceviche'], color: '#f3efe0' }, { name: 'Arroz con mariscos', bites: ['un chorito', 'un calamar', 'los langostinos', 'medio arroz', 'casi todo el arroz'], color: '#e2902f' }] },
+  { id: 'anticucho', name: 'Anticuchos Tía Mecha', x: 0, z: -99.7, foods: [{ name: 'Anticuchos con papa', bites: ['una papita', 'el choclo', 'un palito', 'otro palito', 'casi todos los palitos'], color: '#a8552b' }] },
+  { id: 'palta', name: 'Café Palta y Punto', x: -62, z: 99.7, foods: [{ name: 'Tostada de palta de S/ 38', bites: ['una hojita', 'el huevito', 'media palta', 'la otra media', 'casi toda la tostada'], color: '#8fbf5a' }] },
+  { id: 'jugo', name: 'Juguería Vitamínica', x: 113.2, z: -35.7, foods: [{ name: 'Combo de jugo especial y triple', bites: ['un sorbito', 'la palta del triple', 'un triángulo', 'medio jugo', 'casi todo el combo'], color: '#ff9d3a' }] },
+  { id: 'virrey', name: 'Sánguches El Virrey', x: 113, z: 28.3, foods: [{ name: 'Butifarra doble', bites: ['la cebollita', 'el jamón que sobra', 'un mordisco', 'media butifarra', 'casi toda la butifarra'], color: '#d9a066' }] },
+  { id: 'broaster', name: 'Broaster El Cerrito', x: 241, z: -35.7, foods: [{ name: 'Mostrito familiar', bites: ['una papita', 'un poco de chaufa', 'el alita', 'la pierna', 'medio mostrito'], color: '#d98a2b' }] },
+  { id: 'picaron', name: 'Picarones Doña Pocha', x: 241, z: 92.3, foods: [{ name: 'Docena de picarones', bites: ['un picarón', 'otro picarón', 'la mielcita', 'media docena', 'casi todos'], color: '#c9762b' }] },
 ];
 
 export interface Drop { x: number; z: number; cx: number; cz: number; name: string }
@@ -29,6 +35,11 @@ export const DROPS: Drop[] = [
   D(64, 0, 3, 0, 'la torre, piso 14, sin ascensor'), D(64, 0, 2, 10, 'recepción, pero no te dejan subir'), D(64, 0, 1, -10, 'la puerta de atrás de la torre'),
   D(0, 64, 2, 0, 'la torre lila, "ya bajo"'), D(0, 64, 0, 19, 'la salida del estacionamiento'), D(64, 64, 3, -18, 'el edificio nuevo sin timbre'),
   D(64, 64, 0, 10, 'el edificio, portón chico'), D(-64, 64, 3, 0, 'el departamento con vista al mar'), D(-64, 64, 2, 10, 'el quiosco cerrado'),
+  D(-64, -128, 0, 8, 'la casona celeste (son tres celestes)'), D(-64, -128, 3, 0, 'la bajada a los baños, sin bajar'), D(0, -128, 1, 9, 'la casona del portón verde'), D(64, -128, 0, -9, 'el segundo piso en construcción desde 1998'), D(64, -128, 2, 9, 'donde la vecina que vende gelatina'),
+  D(128, -128, 0, 9, 'la casa de ladrillo, al costado de la otra'), D(192, -128, 2, -9, 'subiendo, y después otra subida'), D(256, -128, 0, 0, 'la última casa antes del cerro'), D(256, -64, 1, 9, 'el portón con tres candados'), D(256, 0, 1, 0, 'la azotea, grita desde abajo'), D(256, 0, 3, -9, 'la tía del wifi libre'),
+  D(128, -64, 2, 0, 'el puesto 418, piso 5, galería B'), D(192, -64, 0, -10, 'el probador de Plaza del Jean'), D(192, -64, 2, 10, 'el almacén de la Ñata'), D(192, 0, 3, 0, 'la pileta de la Plaza Mayor'), D(192, 0, 2, 0, 'atrás de la catedral, con respeto'), D(128, 0, 2, 8, 'la notaría, cola B'),
+  D(128, 64, 0, 0, 'la peluquería Glamur'), D(128, 64, 3, 0, 'el balcón que cruje'), D(192, 64, 0, 9, 'el billar, pregunta por el Zurdo'), D(256, 64, 1, 0, 'el Rímac, casa con vista al cerro'), D(256, 128, 3, 9, 'donde suena la cumbia'), D(192, 128, 0, -9, 'la casa del techo de mi tía'),
+  D(128, 128, 2, 8, 'la boletería del estadio'), D(128, 128, 0, 0, 'la tribuna sur, fila 30'), D(64, 128, 2, 0, 'la lavandería La Espuma'), D(64, 128, 0, 9, 'el grifo, surtidor 3'), D(0, 128, 0, 9, 'la huaca, no toques nada'), D(0, 128, 3, 0, 'el arqueólogo de turno'), D(-64, 128, 0, -8, 'el faro, arriba'), D(-64, 128, 3, 9, 'la escultura del abrazo (los de verdad)'),
 ];
 
 export type Excuse = 'verdad' | 'porcion' | 'perro';
@@ -70,9 +81,9 @@ export const FINE = 25;
 // ---------- Mejoras ----------
 export interface MotoModel { name: string; price: number; note: string; stats: MotoStats }
 export const MOTOS: MotoModel[] = [
-  { name: 'La Abuela', price: 0, note: 'Prende cuando quiere.', stats: { max: 13.2, acc: 6.2, stop: 15 } },
-  { name: 'La Pulguita', price: 110, note: 'Corre más y frena bien.', stats: { max: 16.6, acc: 8.6, stop: 19 } },
-  { name: 'La Pantera', price: 290, note: 'El patrullero ni te ve.', stats: { max: 20.5, acc: 11, stop: 24 } },
+  { name: 'La Abuela', price: 0, note: 'Prende cuando quiere.', stats: { max: 15.5, acc: 7, stop: 17 } },
+  { name: 'La Pulguita', price: 110, note: 'Corre más y frena bien.', stats: { max: 19, acc: 9.4, stop: 21 } },
+  { name: 'La Pantera', price: 290, note: 'El patrullero ni te ve.', stats: { max: 23, acc: 12, stop: 26 } },
 ];
 export interface Bag { name: string; price: number; note: string; dmg: number; hide: number }
 export const BAGS: Bag[] = [
@@ -81,6 +92,12 @@ export const BAGS: Bag[] = [
   { name: 'Maleta térmica', price: 130, note: 'Aguanta golpes y disimula mordidas.', dmg: 0.25, hide: 0.65 },
 ];
 export const RED_BONUS = 1;
+/** Pedidos perdidos en un turno que te cuestan la cuenta. */
+export const LIVES = 3;
+/** Fracción del tiempo límite en que se apaga cada estrella; al llegar a 1 se pierde el pedido. */
+export const STAR_AT = [0.5, 0.63, 0.76, 0.89];
+export const LOST = ['Se cansó de esperar y pidió en otra app.', 'Ya cocinó fideos con atún. Canceló.', 'Canceló y te puso "nunca llegó".'];
+export const CROWD = ['¡Bravo, causa!', '¡Otra, otra!', '¡Ese es mi delivery!', '¡Estás loco, chamo!'];
 export const AREPA = 4;
 /** Sospecha acumulada según cuántas mordidas llevas. */
 export const SUSPICION = [0, 6, 22, 48, 78, 97];
