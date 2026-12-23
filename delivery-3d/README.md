@@ -1,0 +1,16 @@
+# Al Toque Delivery (prueba)
+
+Simulador cómico de delivery en moto por una ciudad peruana de caricatura. El nombre es provisional. Juego nuevo: no toca `bull-run/` ni `bull-run-3d/`, aunque nació de la ciudad y el tránsito de Bull Run 3D.
+
+- `npm install`, `npm run dev` para jugar en local; `npm run build` genera un solo HTML en `dist/`.
+- `npm test -- 2 legal` y `npm test -- 2 tramposo`: un robot juega turnos completos (necesita Playwright y un build previo).
+- Hecho con Three.js. Todo el arte, la música y el sonido se generan con código.
+
+| Archivo | Qué tiene |
+| --- | --- |
+| `src/game/data.ts` | Locales, direcciones, clientes, policías, precios y frases: aquí se cambia el humor y el balance |
+| `src/game/game.ts` | Pedidos, trampas, policía, conversaciones, taller y cámara |
+| `src/actors/moto.ts` | Moto, maleta, manejo y caídas |
+| `src/actors/police.ts` | Patrulleros y persecución |
+| `src/world` | Ciudad, semáforos, huecos y rompemuelles |
+| `src/ui` | Pantallas, controles táctiles, minimapa y sonido |

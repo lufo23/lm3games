@@ -1,0 +1,75 @@
+// Patrulleros: vigilan un cruce, ven si te pasas la roja y te persiguen por la pista.
+import * as THREE from 'three';
+import { mergeGeometries, paint, rng } from '../world/builder';
+import { mats } from '../world/materials';
+import { onRoad, ROADS, route } from '../world/city';
+import { carGeometry, lightMat, wheelGeometry } from './car';
+import { Character, SKINS } from './character';
+
+const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+export function officer(seed: number) {
+  const r = rng(seed), c = new Character({ body: r() < 0.3 ? 'f' : 'm', skin: SKINS[Math.floor(r() * 3)], hair: '#1f1612', hairStyle: 0, shirt: '#3f7a5a', pants: '#24483a', shoes: '#17191c', glasses: r() < 0.6 }, 1.04);
+  const g = (o: THREE.BufferGeometry, k: string) => paint(o.index ? o.toNonIndexed() : o, k), top = new THREE.CylinderGeometry(0.2, 0.165, 0.1, 18), brim = new THREE.CylinderGeometry(0.17, 0.17, 0.018, 18), tag = new THREE.BoxGeometry(0.06, 0.05, 0.02);
+  top.translate(0, 0.05, 0); brim.scale(1, 1, 1.1); brim.translate(0, 0, 0.075); tag.translate(0, 0.05, 0.175);
+  const cap = new THREE.Mesh(mergeGeometries([g(top, '#24483a'), g(brim, '#15181a'), g(tag, '#ffd23f')], false)!, mats.matte); cap.position.set(0, 0.29, -0.01); c.bones.head.add(cap);
+  const belly = new THREE.Mesh(g(new THREE.SphereGeometry(0.17, 16, 12), '#3f7a5a'), mats.matte); belly.position.set(0, 0.12, 0.06); belly.castShadow = true; c.bones.spine.add(belly);
+  return c;
+}
+
+export interface Unit { x: number; z: number; h: number; v: number; home: [number, number, number]; cross: [number, number]; mesh: THREE.Group; siren: THREE.Mesh; man: Character; mode: 'idle' | 'chase' | 'gone'; seen: number }
+
+export class Police {
+  group = new THREE.Group(); units: Unit[] = [];
+  chaser?: Unit; private path: [number, number][] = []; private pathT = 0; private far = 0; time = 0; extra = 0; private t = 0;
+
+  constructor(n: number) {
+    const g = carGeometry('sedan', '#f4f6f5', { police: true }), wg = wheelGeometry(g.spec.wheel);
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Group(); for (const [geo, mat] of [[g.paint, mats.gloss], [g.dark, mats.gloss], [g.lights, lightMat]] as const) { const me = new THREE.Mesh(geo, mat); me.castShadow = mat !== lightMat; m.add(me); }
+      for (const z of [g.spec.axF, g.spec.axR]) for (const s of [1, -1]) { const w = new THREE.Mesh(wg, mats.gloss); w.position.set(s * (g.spec.W / 2 - 0.1), g.spec.wheel, z); m.add(w); }
+      const siren = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), new THREE.MeshBasicMaterial({ color: '#ff2b2b', transparent: true, opacity: 0.55, toneMapped: false })); siren.position.set(0, 1.55, -0.35); siren.visible = false; m.add(siren);
+      const man = officer(i * 31 + 5); this.group.add(m, man.root);
+      this.units.push({ x: 0, z: 0, h: 0, v: 0, home: [0, 0, 0], cross: [0, 0], mesh: m, siren, man, mode: 'gone', seen: 0 }); m.visible = man.root.visible = false;
+    }
+  }
+
+  /** Reparte los patrulleros en cruces distintos, lejos de (ax, az). */
+  post(count: number, ax: number, az: number) {
+    const spots: [number, number][] = []; for (const i of [0, 1, 2, 3]) for (const j of [0, 1, 2, 3]) if (!((i === 0 || i === 3) && (j === 0 || j === 3))) spots.push([i, j]);
+    spots.sort(() => Math.random() - 0.5); const used: [number, number][] = [];
+    this.units.forEach((u, k) => {
+      if (k >= count) { this.hide(u); return; }
+      const q = spots.find(([i, j]) => !used.some(([a, b]) => Math.abs(a - i) + Math.abs(b - j) < 2) && Math.hypot(ROADS[i] - ax, ROADS[j] - az) > 40) ?? spots[k]; used.push(q); this.station(u, q);
+    });
+  }
+  private station(u: Unit, [i, j]: [number, number]) {
+    const x = ROADS[i], z = ROADS[j], sx = i === 0 ? 1 : i === 3 ? -1 : Math.random() < 0.5 ? 1 : -1, sz = j === 0 ? 1 : j === 3 ? -1 : Math.random() < 0.5 ? 1 : -1;
+    u.cross = [x, z]; u.home = [x + sx * 8.7, z + sz * 8.7, Math.atan2(sx, -sz)]; [u.x, u.z, u.h] = u.home; u.v = 0; u.mode = 'idle'; u.mesh.visible = u.man.root.visible = true; u.siren.visible = false;
+    u.man.root.position.set(x + sx * 7.1, 0, z + sz * 7.1); u.man.root.rotation.y = Math.atan2(-sx, -sz); u.man.mode = 'stand';
+  }
+  private hide(u: Unit) { u.mode = 'gone'; u.mesh.visible = u.man.root.visible = false; }
+
+  /** ¿Alguien vio lo que pasó en este cruce? */
+  witness(x: number, z: number) { return this.units.find((u) => u.mode === 'idle' && Math.hypot(u.cross[0] - x, u.cross[1] - z) < 5); }
+  near(x: number, z: number, d: number) { return this.units.find((u) => u.mode === 'idle' && Math.hypot(u.x - x, u.z - z) < d); }
+  start(u: Unit) { this.chaser = u; u.mode = 'chase'; u.v = 0; this.time = this.far = this.pathT = 0; this.extra = 0; u.man.root.visible = false; }
+  end() { const u = this.chaser; this.chaser = undefined; if (u) this.hide(u); }
+
+  update(dt: number, px: number, pz: number, speed: number): 'caught' | 'lost' | 'bored' | null {
+    this.t += dt; for (const u of this.units) if (u.mode !== 'gone') { const vis = Math.hypot(u.x - px, u.z - pz) < 130; u.mesh.visible = vis; if (u.mode === 'idle') { u.man.root.visible = vis; if (vis) u.man.update(dt); } }
+    const u = this.chaser; let out: 'caught' | 'lost' | 'bored' | null = null;
+    if (u) {
+      this.time += dt; this.pathT -= dt; const d = Math.hypot(px - u.x, pz - u.z), road = onRoad(px, pz);
+      if (this.pathT < 0) { this.pathT = 0.3; this.path = route(u.x, u.z, px, pz).slice(1); if (d < 20 && road) this.path = [[px, pz]]; }
+      while (this.path.length > 1 && Math.hypot(this.path[0][0] - u.x, this.path[0][1] - u.z) < 5) this.path.shift();
+      const [tx, tz] = this.path[0] ?? [px, pz], e = angle(Math.atan2(tx - u.x, tz - u.z) - u.h), td = Math.hypot(tx - u.x, tz - u.z);
+      const top = this.time < 1.8 ? 0 : Math.min(speed, Math.abs(e) > 0.5 ? 5.5 : td < 4 ? td * 1.5 : 99); u.v += THREE.MathUtils.clamp(top - u.v, -18 * dt, 7.5 * dt);
+      u.h += THREE.MathUtils.clamp(e, -3.4 * dt, 3.4 * dt) * Math.min(1, u.v / 3); u.x += Math.sin(u.h) * u.v * dt; u.z += Math.cos(u.h) * u.v * dt;
+      u.siren.visible = true; (u.siren.material as THREE.MeshBasicMaterial).color.set(Math.floor(this.t * 6) % 2 ? '#ff2b2b' : '#2b62ff');
+      this.far = d > 38 ? this.far + dt : 0; if (d < 4.8 && this.time > 1) out = 'caught'; else if (this.far > 3) out = 'lost'; else if (this.time > 38) out = 'bored';
+    }
+    for (const c of this.units) if (c.mesh.visible) { c.mesh.position.set(c.x, onRoad(c.x, c.z) ? -0.12 : 0, c.z); c.mesh.rotation.y = c.h; }
+    return out;
+  }
+}
