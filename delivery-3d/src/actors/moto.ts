@@ -92,7 +92,7 @@ function bagMesh(level: number) {
 export const HERO: Look = { body: 'm', skin: '#c98f63', hair: '#1f1612', hairStyle: 0, shirt: BRAND.main, pants: '#33415e', shoes: '#f2f2f2' };
 
 export interface MotoStats { max: number; acc: number; stop: number }
-export interface RideInput { gas: number; steer: number; drift: boolean; trick?: boolean }
+export interface RideInput { gas: number; steer: number; drift: boolean; trick?: boolean; /** Ayuda: el caballito se equilibra solo y perdona caídas chuecas. */ assist?: boolean }
 /** Ángulo del caballito: zona que da puntos y punto en que te vas de espaldas. */
 export const WHEELIE = { from: 0.3, to: 0.98, crash: 1.2 };
 const G = 11.5;
@@ -108,9 +108,9 @@ export class Moto {
   /** Golpe del último cuadro, en m/s. */
   impact = 0; slip = 0; private y = 0; private vy = 0; private hop = 0; private lastV = 0; private pitch = 0;
   /** Caballito e invertido, en radianes; superman de 0 a 1; giro en el aire. */
-  wheelie = 0; stoppie = 0; superman = 0; spin = 0; private wv = 0; private slope = 0; private ramp = 0; airT = 0;
+  wheelie = 0; stoppie = 0; superman = 0; spin = 0; flip = 0; /** Segundos de turbo que quedan. */ boost = 0; private wv = 0; private stopT = 0; private ayuda = false; /** Segundos en caballito: con ayuda, el equilibrio se va cansando. */ private tired = 0; private slope = 0; private ramp = 0; airT = 0;
   /** Segundos que duró el salto que acaba de terminar, y si cayó mal. */
-  landed = 0; bad = false; vueltas = 0;
+  landed = 0; bad = false; vueltas = 0; mortales = 0;
   fall = 0; private throwD = 2; private side = 1; wobble = 0; private t = 0;
 
   constructor() {
@@ -137,31 +137,44 @@ export class Moto {
   get air() { return this.hop > 0.02; }
   place(x: number, z: number, h: number, y: number) { this.pos.set(x, y, z); this.y = y; this.h = h; this.vel.set(0, 0); this.steer = this.hop = this.vy = this.fall = 0; this.calm(); this.sync(0); }
   jump(v: number) { if (!this.air) this.vy = v; }
-  private calm() { this.wheelie = this.stoppie = this.superman = this.spin = this.wv = this.airT = this.landed = this.ramp = 0; this.bad = false; }
+  private calm() { this.wheelie = this.stoppie = this.superman = this.spin = this.flip = this.boost = this.wv = this.airT = this.landed = this.ramp = 0; this.bad = false; }
   crash(dist: number) { this.calm(); this.fall = 2; this.throwD = dist; this.side = Math.random() < 0.5 ? 1 : -1; }
 
   update(dt: number, inp: RideInput, boxes: Box[], groundY: (x: number, z: number) => number) {
     this.t += dt; this.impact = 0; this.landed = 0;
     if (this.fall > 0) { this.fall = Math.max(0, this.fall - dt); this.vel.multiplyScalar(Math.exp(-dt * 3.2)); this.slide(dt, boxes); this.ground(dt, groundY); this.sync(dt); return; }
-    const s = this.stats, fx = Math.sin(this.h), fz = Math.cos(this.h); let v = this.speed, lat = this.vel.x * fz - this.vel.y * fx;
-    if (inp.gas > 0) v += (v < 0 ? s.stop : s.acc * Math.max(0, 1 - (Math.max(0, v) / s.max) ** 2) + (v > s.max ? -5 : 0)) * inp.gas * dt;
-    else if (inp.gas < 0) v += (v > 0.3 ? -s.stop : v > -3 ? -4 : 0) * dt;
+    this.boost = Math.max(0, this.boost - dt); const s = this.boost ? { max: this.stats.max * 1.28, acc: this.stats.acc * 1.9, stop: this.stats.stop } : this.stats, fx = Math.sin(this.h), fz = Math.cos(this.h); let v = this.speed, lat = this.vel.x * fz - this.vel.y * fx;
+    if (this.air) { /* en el aire ni acelera ni frena */ }
+    else if (inp.gas > 0) v += (v < 0 ? s.stop : s.acc * Math.max(0, 1 - (Math.max(0, v) / s.max) ** 3) + (v > s.max ? -5 : 0)) * inp.gas * dt;
+    else if (inp.gas < 0) {
+      // Frena a fondo, se planta un instante y recién ahí retrocede
+      if (v > 0) { v = Math.max(0, v - s.stop * (this.stoppie > 0.1 || (inp.trick && this.wheelie < 0.12) ? 0.26 : inp.drift ? 0.38 : 1) * dt); this.stopT = 0.3; } else if (this.stopT > 0) this.stopT -= dt; else if (v > -4.5) v -= 7 * dt;
+    }
     else v -= Math.sign(v) * Math.min(Math.abs(v), (v > s.max ? 7 : 2.6) * dt);
-    if (inp.drift) v -= Math.sign(v) * Math.min(Math.abs(v), 7 * dt);
+    if (inp.drift && !this.air) v -= Math.sign(v) * Math.min(Math.abs(v), (inp.gas < 0 ? 0 : 8) * dt);
     // Piruetas: en el piso caballito o invertido, en el aire superman o vuelta
-    const T = !!inp.trick, ease = (a: number, b: number, k: number) => a + (b - a) * (1 - Math.exp(-dt * k)), nose = T && inp.gas < 0 && v > 3 && this.wheelie < 0.12;
+    const T = !!inp.trick, ease = (a: number, b: number, k: number) => a + (b - a) * (1 - Math.exp(-dt * k)), nose = T && inp.gas < 0 && v > 2 && this.wheelie < 0.12;
     if (this.air) {
-      const turn = T && Math.abs(inp.steer) > 0.35; if (turn) this.spin += Math.sign(inp.steer) * 8.2 * dt; else { const q = Math.round(this.spin / (Math.PI * 2)) * Math.PI * 2; this.spin = ease(this.spin, q, 7); }
-      this.superman = ease(this.superman, T && !turn ? 1 : 0, T ? 9 : 14); this.wheelie = ease(this.wheelie, 0, 5); this.wv = 0;
+      const full = Math.PI * 2, turn = T && Math.abs(inp.steer) > 0.35, back = T && !turn && inp.gas < 0;
+      if (turn) this.spin += Math.sign(inp.steer) * 8.6 * dt; else this.spin = ease(this.spin, Math.round(this.spin / full) * full, 8);
+      if (back) this.flip += 8.8 * dt; else this.flip = ease(this.flip, Math.round(this.flip / full) * full, 8);
+      this.superman = ease(this.superman, T && !turn && !back ? 1 : 0, T ? 9 : 14); this.wheelie = ease(this.wheelie, 0, 5); this.wv = 0;
     } else {
       this.superman = ease(this.superman, 0, 14); const up = T && !nose && v > 3.2;
-      this.wv += ((up ? 3.4 : -3.8) + Math.max(0, this.wheelie - WHEELIE.to) * 5 - this.wv * 1.5 - (inp.gas < 0 ? 7 : 0)) * dt; this.wheelie += this.wv * dt; if (this.wheelie <= 0) { this.wheelie = 0; this.wv = Math.max(0, this.wv); }
+this.ayuda = !!inp.assist; this.tired = up ? this.tired + dt : Math.max(0, this.tired - dt * 3);
+      if (this.ayuda) {
+        // Busca sola el punto de equilibrio; pasados unos segundos se va yendo hacia atrás
+        const goal = up ? 0.72 + Math.sin(this.t * 2.6) * 0.05 + Math.max(0, this.tired - 5) * 0.13 : 0; this.wv += ((goal - this.wheelie) * (up ? 26 : 34) - this.wv * (up ? 8 : 9) - (inp.gas < 0 ? 7 : 0)) * dt;
+      } else this.wv += ((up ? 3.3 : -3.6) + Math.max(0, this.wheelie - WHEELIE.to) * 5 - this.wv * 2.1 - (inp.gas < 0 ? 7 : 0)) * dt;
+      this.wheelie += this.wv * dt; if (this.wheelie <= 0) { this.wheelie = 0; this.wv = Math.max(0, this.wv); }
       this.stoppie = ease(this.stoppie, nose ? 0.62 : 0, nose ? 5 : 8);
     }
     // Timón directo: responde rápido, y a más velocidad gira menos para que no se vaya
     const want = inp.steer + (this.wobble ? Math.sin(this.t * 5.3) * this.wobble : 0);
-    this.steer += (want - this.steer) * (1 - Math.exp(-dt * (Math.abs(inp.steer) > 0.05 ? 9 : 16)));
-    const a = Math.abs(v), rate = THREE.MathUtils.lerp(2.5, 1.25, Math.min(1, a / 19)) * Math.min(1, a / 2.6) * Math.sign(v || 1);
+    this.steer += (want - this.steer) * (1 - Math.exp(-dt * (Math.abs(want) < 0.05 || want * this.steer < 0 ? 20 : 12)));
+    // En curva cerrada afloja sola, para no irse contra la vereda
+    if (!this.air && Math.abs(this.steer) > 0.6 && v > 9.5) v -= (v - 9.5) * 1.5 * (Math.abs(this.steer) - 0.6) * 2.5 * dt;
+    const a = Math.abs(v), rate = THREE.MathUtils.lerp(2.9, 1.5, Math.min(1, a / 21)) * Math.min(1, a / 2.6) * Math.sign(v || 1);
     this.h += this.steer * rate * (this.air ? 0.35 : 1 - Math.min(0.5, this.wheelie * 0.6)) * (inp.drift && a > 4 ? 1.55 : 1) * dt;
     const nfx = Math.sin(this.h), nfz = Math.cos(this.h), wx = fx * v + fz * lat, wz = fz * v - fx * lat;
     const nv = wx * nfx + wz * nfz; let nl = wx * nfz - wz * nfx; nl *= Math.exp(-dt * (inp.drift ? 2.4 : 13));
@@ -177,7 +190,7 @@ export class Moto {
   /** Choque contra algo que se mueve a (ox, oz). Resbala por los lados y solo frena si es de frente. */
   bounce(nx: number, nz: number, d: number, off: number, ox = 0, oz = 0) {
     this.pos.x += nx * d; this.pos.z += nz * d; const vn = (this.vel.x - ox) * nx + (this.vel.y - oz) * nz;
-    if (vn < 0) { this.impact = Math.max(this.impact, -vn); this.vel.x -= nx * vn * 1.1; this.vel.y -= nz * vn * 1.1; const side = nx * Math.cos(this.h) - nz * Math.sin(this.h); this.h += side * Math.sign(off) * Math.min(0.06, -vn * 0.012); }
+    if (vn < 0) { this.impact = Math.max(this.impact, -vn); this.vel.x -= nx * vn * 1.1; this.vel.y -= nz * vn * 1.1; const side = nx * Math.cos(this.h) - nz * Math.sin(this.h); this.h += side * Math.sign(off) * Math.min(0.09, -vn * 0.022); }
   }
   private ground(dt: number, groundY: (x: number, z: number) => number) {
     const base = groundY(this.pos.x, this.pos.z), v = Math.abs(this.speed), ramp = rampY(this.pos.x, this.pos.z);
@@ -190,7 +203,7 @@ export class Moto {
       this.hop += this.vy * dt; this.vy -= G * dt; this.airT += dt;
       if (this.hop <= 0) {
         this.hop = 0; this.vy = 0; this.landed = this.airT; this.airT = 0; const full = Math.PI * 2, n = Math.round(this.spin / full);
-        this.bad = this.superman > 0.45 || Math.abs(this.spin - n * full) > 1; this.vueltas = Math.abs(n); this.spin = 0;
+        this.bad = this.superman > (this.ayuda ? 0.85 : 0.45) || Math.abs(this.spin - n * full) > (this.ayuda ? 1.7 : 1); this.vueltas = Math.abs(n); this.spin = 0; const f = Math.round(this.flip / full); this.bad ||= Math.abs(this.flip - f * full) > (this.ayuda ? 1.7 : 1); this.mortales = Math.abs(f); this.flip = 0;
       }
     }
     this.pos.y = this.y + this.hop;
@@ -200,9 +213,9 @@ export class Moto {
     const v = this.speed, acc = dt ? (v - this.lastV) / dt : 0, k = 1 - Math.exp(-dt * 9), down = this.fall > 0 ? Math.min(1, (2 - this.fall) * 4, this.fall * 2.2) : 0; this.lastV = v;
     this.root.position.copy(this.pos); this.root.rotation.y = this.h + this.spin;
     const lean = -this.steer * Math.min(1, Math.abs(v) / 8) * 0.5; this.lean.rotation.z += (lean - this.lean.rotation.z) * k; if (down) this.lean.rotation.z = this.side * 1.35 * down;
-    this.pitch += (THREE.MathUtils.clamp(-acc * 0.012, -0.11, 0.09) - this.vy * 0.06 - this.pitch) * k; const tilt = this.pitch - this.wheelie + this.stoppie, S = Math.sin(tilt), C = Math.cos(tilt), pz = this.stoppie > 0.03 ? FRONT : REAR; this.lean.rotation.x = tilt;
-    const lift = this.wheelie + this.stoppie > 0.03 ? 1 : 0; this.lean.position.z = lift * (pz - (R * S + pz * C));
-    this.lean.position.y = Math.abs(v) > 0.3 && !down ? Math.sin(this.t * 31) * 0.004 : 0; this.lean.position.y += lift * (R - (R * C - pz * S));
+    this.pitch += (THREE.MathUtils.clamp(-acc * 0.012, -0.11, 0.09) - this.vy * 0.06 - this.pitch) * k; const tilt = this.pitch - this.wheelie + this.stoppie - this.flip, S = Math.sin(tilt), C = Math.cos(tilt), flip = this.flip > 0.02, pz = flip ? 0 : this.stoppie > 0.03 ? FRONT : REAR, py = flip ? 0.85 : R; this.lean.rotation.x = tilt;
+    const lift = flip || this.wheelie + this.stoppie > 0.03 ? 1 : 0; this.lean.position.z = lift * (pz - (py * S + pz * C));
+    this.lean.position.y = Math.abs(v) > 0.3 && !down ? Math.sin(this.t * 31) * 0.004 : 0; this.lean.position.y += lift * (py - (py * C - pz * S));
     this.front.rotation.y = this.steer * 0.42 * (1 - Math.min(0.75, Math.abs(v) / 20)); this.wf.rotation.x += (v * dt) / R; this.wr.rotation.x += (v * dt) / R;
     // El jinete sale volando y vuelve
     const r = this.rider.root;

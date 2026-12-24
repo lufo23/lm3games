@@ -81,9 +81,9 @@ export const FINE = 25;
 // ---------- Mejoras ----------
 export interface MotoModel { name: string; price: number; note: string; stats: MotoStats }
 export const MOTOS: MotoModel[] = [
-  { name: 'La Abuela', price: 0, note: 'Prende cuando quiere.', stats: { max: 15.5, acc: 7, stop: 17 } },
-  { name: 'La Pulguita', price: 110, note: 'Corre más y frena bien.', stats: { max: 19, acc: 9.4, stop: 21 } },
-  { name: 'La Pantera', price: 290, note: 'El patrullero ni te ve.', stats: { max: 23, acc: 12, stop: 26 } },
+  { name: 'La Abuela', price: 0, note: 'Prende cuando quiere.', stats: { max: 15.5, acc: 10, stop: 25 } },
+  { name: 'La Pulguita', price: 110, note: 'Corre más y frena bien.', stats: { max: 19, acc: 12.5, stop: 29 } },
+  { name: 'La Pantera', price: 290, note: 'El patrullero ni te ve.', stats: { max: 23, acc: 15.5, stop: 34 } },
 ];
 export interface Bag { name: string; price: number; note: string; dmg: number; hide: number }
 export const BAGS: Bag[] = [

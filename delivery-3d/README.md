@@ -23,3 +23,8 @@ Simulador cómico de delivery en moto por una ciudad peruana de caricatura. El n
 - Piruetas y combos en `src/game/tricks.ts` (Espacio o botón Truco).
 - Nombre y colores de la app del juego: `src/brand.ts`.
 - Robot: `npm test -- 1 legal | tramposo | acrobata`.
+
+## Prueba 3
+
+- Manejo (`src/actors/moto.ts`): arranque y freno más fuertes, se planta antes de retroceder, curvas más cerradas, turbo. "Con ayuda" equilibra el caballito y perdona caídas chuecas; "Libre" no.
+- 13 piruetas en `LIST` de `src/game/tricks.ts`, con multiplicador hasta x10 y rangos.

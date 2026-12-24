@@ -29,7 +29,7 @@ export class Hud {
   private goal = el('div', 'goal', '<b></b><span></span><div class="bar"><i></i></div>');
   private money = el('div', 'money', `<div class="num"></div><div class="st"><div class="rate"><span>★★★★★</span><i>★★★★★</i></div><b></b></div><p></p>`);
   private clock = el('div', 'clock', `<small></small><div class="num"></div><div class="five">${STAR.repeat(5)}</div><p></p>`);
-  private combo = el('div', 'combo', '<b></b><div class="num"></div><div class="bar"><i></i></div>');
+  private combo = el('div', 'combo', '<b></b><div class="num"></div><em></em><div class="bar"><i></i></div>');
   private balance = el('div', 'balance', '<i></i>');
   private zoneEl?: HTMLElement;
   private meters = el('div', 'meters', (Object.keys(ICONS) as Meter[]).map((k) => `<div class="m ${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${k[0].toUpperCase() + k.slice(1)}</span><div class="bar"><i></i></div></div>`).join(''));
@@ -44,7 +44,7 @@ export class Hud {
 
   constructor() {
     this.map.width = this.map.height = 352; this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = true; this.prompt.onclick = () => this.onPrompt?.();
-    if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> come del pedido &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> pirueta &nbsp; <kbd>Q</kbd> derrapa<br> <kbd>Esc</kbd> pausa';
+    if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> come del pedido &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> brinco y piruetas &nbsp; <kbd>Q</kbd> derrapa<br> <kbd>Esc</kbd> pausa';
   }
   private text(e: Element, key: string, v: string) { if (this.last[key] !== v) { this.last[key] = v; e.textContent = v; } }
   private width(e: HTMLElement, key: string, v: number) { const s = Math.round(v) + '%'; if (this.last[key] !== s) { this.last[key] = s; e.style.width = s; } }
@@ -66,10 +66,12 @@ export class Hud {
   dropStar() { this.clock.classList.remove('hit'); void this.clock.offsetWidth; this.clock.classList.add('hit'); }
   /** Estrellas gigantes al terminar un pedido. */
   splash(n: number, text: string) { document.querySelector('.splash')?.remove(); const e = el('div', 'splash', five(n) + '<b></b>'); [...e.firstElementChild!.children].forEach((s, i) => { s.classList.toggle('off', i >= n); (s as SVGElement).style.animationDelay = i * 0.12 + 's'; }); e.lastElementChild!.textContent = text; setTimeout(() => e.remove(), 2300); }
-  setCombo(c: { name: string; pts: number; mult: number; left: number } | null, tilt: number | null = null) {
-    this.combo.hidden = !c; if (c) { this.text(this.combo.children[0], 'c0', c.name); this.text(this.combo.children[1], 'c1', `${c.pts} x${c.mult}`); this.width(this.combo.querySelector('i')!, 'c3', c.left * 100); }
+  setCombo(c: { name: string; pts: number; mult: number; left: number; worth: number } | null, tilt: number | null = null) {
+    this.combo.hidden = !c; if (c) { this.text(this.combo.children[0], 'c0', c.name); this.text(this.combo.children[1], 'c1', `${c.pts} x${c.mult}`); this.text(this.combo.children[2], 'c2', `S/ ${c.worth.toFixed(2)}`); if (this.last.cm !== String(c.mult)) { this.last.cm = String(c.mult); this.combo.classList.remove('pum'); void this.combo.offsetWidth; this.combo.classList.add('pum'); } this.width(this.combo.querySelector('i')!, 'c3', c.left * 100); }
     this.balance.hidden = tilt === null; if (tilt !== null) { (this.balance.firstElementChild as HTMLElement).style.left = Math.min(100, tilt * 100) + '%'; this.balance.classList.toggle('hot', tilt > 0.82); }
   }
+  /** Primera vez que sale una pirueta. */
+  discover(name: string, n: number, all: number) { document.querySelector('.found')?.remove(); const e = el('div', 'found'); e.textContent = `Pirueta nueva: ${name} (${n}/${all})`; setTimeout(() => e.remove(), 2400); }
   zone(name: string) { this.zoneEl?.remove(); const e = (this.zoneEl = el('div', 'zone')); e.textContent = name; setTimeout(() => e.remove(), 2600); }
   setPrompt(t: string | null) { this.prompt.hidden = !t; if (t) this.text(this.prompt.lastElementChild!, 'p', t); }
   setChase(a: string | null, b = '') { this.chase.hidden = !a; if (a) { this.text(this.chase.children[0], 'c', a); this.text(this.chase.children[1], 'c2', b); } }
