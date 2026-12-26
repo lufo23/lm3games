@@ -102,6 +102,8 @@ export const STAR_AT = [0.5, 0.63, 0.76, 0.89];
 export const LOST = ['Se cansó de esperar y pidió en otra app.', 'Ya cocinó fideos con atún. Canceló.', 'Canceló y te puso "nunca llegó".'];
 export const CROWD = ['¡Bravo, causa!', '¡Otra, otra!', '¡Ese es mi delivery!', '¡Estás loco, chamo!'];
 export const AREPA = 4;
+/** Segundos de turbo por mordida al pedido, y por una arepa comprada. */
+export const BITE = 3.5, AREPA_TURBO = 12;
 /** Sospecha acumulada según cuántas mordidas llevas. */
 export const SUSPICION = [0, 6, 22, 48, 78, 97];
 export const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];

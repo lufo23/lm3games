@@ -13,10 +13,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html
 export { TOUCH };
 const clock = (h: number) => { const m = Math.floor((h % 1) * 12) * 5, hh = Math.floor(h) % 24; return `${((hh + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${hh < 12 ? 'a. m.' : 'p. m.'}`; };
 const ICONS = {
-  hambre: '<path d="M7 3v8a3 3 0 0 0 2 2.8V21h2v-7.2A3 3 0 0 0 13 11V3h-1.6v6h-.9V3H9.500v6h-.9V3zM16 3c-1.600 1.200-2.300 4-2.300 7 0 1.800.6 3 1.500 3.500V21h2V3z"/>',
   paciencia: '<path d="M12 21C5.500 16 2.500 12.600 2.500 8.800A4.900 4.900 0 0 1 12 7a4.900 4.900 0 0 1 9.500 1.800C21.500 12.600 18.500 16 12 21z"/>',
   pedido: '<path d="M4 8h16l-1.500 13h-13zM8 8a4 4 0 0 1 8 0h-1.800a2.200 2.200 0 0 0-4.400 0z"/>',
   sospecha: '<path d="M12 5C6.500 5 2.800 9.500 1.500 12 2.800 14.500 6.500 19 12 19s9.200-4.500 10.500-7C21.200 9.500 17.500 5 12 5zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z"/>',
+  turbo: '<path d="M13 2 5 14h6l-1 8 9-13h-6z"/>',
 };
 export type Meter = keyof typeof ICONS;
 
@@ -44,7 +44,7 @@ export class Hud {
 
   constructor() {
     this.map.width = this.map.height = 352; this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = true; this.prompt.onclick = () => this.onPrompt?.();
-    if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> come del pedido &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> brinco y piruetas &nbsp; <kbd>Q</kbd> derrapa<br> <kbd>Esc</kbd> pausa';
+    if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> muerde el pedido: turbo &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> brinco y piruetas &nbsp; <kbd>Q</kbd> derrapa<br> <kbd>Esc</kbd> pausa';
   }
   private text(e: Element, key: string, v: string) { if (this.last[key] !== v) { this.last[key] = v; e.textContent = v; } }
   private width(e: HTMLElement, key: string, v: number) { const s = Math.round(v) + '%'; if (this.last[key] !== s) { this.last[key] = s; e.style.width = s; } }
@@ -55,7 +55,7 @@ export class Hud {
     const d = cash - this.shown; this.shown = Math.abs(d) < 0.04 ? cash : this.shown + d * Math.min(1, dt * 7);
     this.text(this.money.children[0], 'm', 'S/ ' + this.shown.toFixed(2)); this.text(this.money.querySelector('b')!, 's', stars.toFixed(1)); this.width(this.money.querySelector('i')!, 'sw', stars * 20); this.text(this.money.children[2], 'd', `Día ${day}, ${clock(hour)}`);
   }
-  setMeters(v: Record<Meter, number | null>) { (Object.keys(ICONS) as Meter[]).forEach((k, i) => { const m = this.meters.children[i] as HTMLElement, n = v[k]; m.hidden = n === null; if (n === null) return; this.width(m.querySelector('i')!, 'm' + k, n); m.classList.toggle('low', k === 'sospecha' ? n > 45 : n < 30); }); }
+  setMeters(v: Record<Meter, number | null>) { (Object.keys(ICONS) as Meter[]).forEach((k, i) => { const m = this.meters.children[i] as HTMLElement, n = v[k]; m.hidden = n === null; if (n === null) return; this.width(m.querySelector('i')!, 'm' + k, n); m.classList.toggle('low', k === 'sospecha' ? n > 45 : k !== 'turbo' && n < 30); }); }
   setSpeed(v: number) { this.text(this.speed.children[0], 'v', String(Math.round(v))); }
   /** Reloj y estrellas del pedido: lo más visible de la pantalla. */
   setClock(o: { left: number; stars: number; got: boolean; far: number } | null, lost: number, lives: number) {

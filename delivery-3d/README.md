@@ -29,6 +29,15 @@ Simulador cómico de delivery en moto por una ciudad peruana de caricatura. El n
 - Manejo (`src/actors/moto.ts`): arranque y freno más fuertes, se planta antes de retroceder, curvas más cerradas, turbo. "Con ayuda" equilibra el caballito y perdona caídas chuecas; "Libre" no.
 - 13 piruetas en `LIST` de `src/game/tricks.ts`, con multiplicador hasta x10 y rangos.
 
+## Prueba 4.1: repartir o manejar libre
+
+- Inicio con dos opciones: **Repartir** y **Manejar libre**. Se cambia de una a otra desde Pausa o desde el panel del juego; dejar un pedido por esta vía no castiga.
+- Manejar libre: sin pedidos, reloj ni policía. Un panel lleva con GPS a los 4 lugares. Las piruetas dan combo y turbo, pero no pagan.
+- Repartir: cae un solo pedido y se puede responder "Ahora no". El botón "Buscar pedido" lo vuelve a llamar.
+- Ya no hay hambre. Morder el pedido da 3,5 s de turbo con el riesgo de siempre; la arepa (S/ 4) da 12 s sin riesgo.
+- Logo de El Bigotes (`src/brand.ts`): bigotón chueco con migas y gota de ají. Es una sátira con dibujo propio; no copiar el trazo, la letra ni el naranja de Rappi.
+- `npm test -- 1 paseo` recorre los 4 lugares en Manejar libre.
+
 ## Prueba 4: lugares reales de Lima
 
 - `src/world/lugares.ts`: Parque Kennedy y óvalo, jirón y estación Gamarra, Puente de los Suspiros con su Bajada de los Baños, y Cerro San Cristóbal. Las fotos de Google Maps se miraron solo como referencia; todo está modelado por código y las marcas son inventadas.

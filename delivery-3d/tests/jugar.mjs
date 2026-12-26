@@ -1,5 +1,6 @@
 // Un robot juega turnos completos: recoge, maneja, entrega, conversa con clientes y policías y compra en el taller.
 // Uso: npm run build && npm test -- [días] [legal|tramposo|acrobata] [carpeta de capturas]   (necesita playwright)
+// Con "paseo" en lugar del estilo, recorre los 4 lugares en Manejar libre.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -19,7 +20,7 @@ await p.evaluate((style) => {
       const t0 = this.t;
       while (this.t - t0 < max) {
         if (g.state === 'talk') return 'talk'; if (g.state === 'card') return 'card';
-        if (g.offers.length) g.accept(g.offers[style === 'legal' ? 0 : 1]);
+        if (g.offers.length) g.accept(g.offers[0]);
         const go = g.goal(); K.clear();
         if (go) {
           const P = g.path, v = m.speed, d = Math.hypot(go.x - m.pos.x, go.z - m.pos.z); let q = [go.x, go.z], left = 5 + Math.abs(v) * 0.42;
@@ -32,7 +33,7 @@ await p.evaluate((style) => {
           else { if (Math.abs(e) > 0.06) K.add(e > 0 ? 'KeyA' : 'KeyD'); if (red || ahead) { if (v > 0.3) K.add('KeyS'); } else if (v < max) K.add('KeyW'); else if (v > max + 1) K.add('KeyS'); }
           this.still = Math.abs(v) < 0.4 && !red && this.back <= 0 && !m.fall ? this.still + 0.04 : 0; if (this.still > 6 || (this.still > 2.5 && !ahead)) { this.back = 1.1; this.still = 0; this.resc++; }
           if (style === 'acrobata' && Math.abs(e) < 0.2 && d > 25 && (m.air ? m.hop > 0.9 || m.vy > 0 : v > 6 && m.wheelie + m.wv * 0.25 < 0.75)) K.add('Space');
-          if (style === 'tramposo' && g.order?.got && g.hunger < 70 && g.order.bites < 2 && !g.watcher()) g.onKey('KeyC');
+          if (style === 'tramposo' && g.order?.got && m.boost <= 0 && g.order.t > 4 && g.order.bites < 2 && !g.watcher()) g.onKey('KeyC');
         }
         this.s(0.04); if (m.fall > 0 && !this.wasFall) this.falls++; this.wasFall = m.fall > 0; if (m.pos.x < -125 || m.pos.x > 310 || Math.abs(m.pos.z) > 180) throw Error('Salió del mapa');
       }
@@ -43,6 +44,14 @@ await p.evaluate((style) => {
 }, style);
 let n = 0; const seen = new Set(), snap = async (k) => { if (!shots || seen.has(k)) return; seen.add(k); await p.evaluate(() => { toque.step(0.7); toque.render(); }); await p.screenshot({ path: `${shots}/${style}-${String(++n).padStart(2, '0')}-${k}.jpg`, type: 'jpeg' }); };
 try {
+  if (style === 'paseo') {
+    await p.click('.title .alt');
+    for (let i = 0; i < 4; i++) {
+      const r = await p.evaluate((i) => { const g = toque.game, t0 = bot.t, c = g.save.cash; if (!g.offerEl) g.action(); const b = g.offerEl.querySelectorAll('button')[i], name = b.textContent; b.click(); while (g.dest && bot.t - t0 < 240) { if (g.state !== 'ride' || g.order || g.offers.length) throw Error('El paseo se interrumpió: ' + g.state); bot.run(1); } return { name, ok: !g.dest, s: Math.round(bot.t - t0), cash: g.save.cash - c, hour: g.hour }; }, i);
+      console.log(`paseo: ${r.name}, ${r.s} s, dinero ${r.cash.toFixed(1)}, turno en ${r.hour} h`); if (!r.ok || r.hour !== 12) throw Error('No llegó a ' + r.name); await snap('lugar' + i);
+    }
+    if (errors.length) throw Error(errors.join('; ')); console.log('OK'); await b.close(); process.exit(0);
+  }
   await snap('inicio'); await p.click('.title .go'); await p.click('.card .go');
   for (let d = 1; d <= days; d++) {
     const t0 = await p.evaluate(() => bot.t); let steps = 0;
