@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { Box } from '../world/builder';
 import { TOUCH } from '../device';
-import { BX, BZ, HALF, RX, RZ, X0, X1, Z0, Z1, type Mark } from '../world/grid';
+import { BAJADA, BX, BZ, CERRO, cerroP, HALF, OVALO, RX, RZ, X0, X1, Z0, Z1, type Mark } from '../world/grid';
 
 const PX = (v: number) => (v + 150) * 2, PZ = (v: number) => (v + 215) * 2;
 
@@ -98,6 +98,10 @@ export class Hud {
     for (const cx of BX) for (const cz of BZ) { g.fillStyle = cx === 0 && cz === 0 ? '#2f5b3f' : '#33263f'; g.fillRect(PX(cx - 26), PZ(cz - 26), 104, 104); }
     g.strokeStyle = '#8b7aa3'; g.lineWidth = 1; g.setLineDash([5, 5]); for (const r of RX) { g.beginPath(); g.moveTo(PX(r), PZ(Z0)); g.lineTo(PX(r), PZ(Z1)); g.stroke(); } for (const r of RZ) { g.beginPath(); g.moveTo(PX(X0), PZ(r)); g.lineTo(PX(X1), PZ(r)); g.stroke(); }
     for (const b of boxes) if (b.y1 > 2.6 && b.y0 < 1 && b.x1 - b.x0 > 5 && b.z1 - b.z0 > 5 && b.x1 - b.x0 < 60 && b.z1 - b.z0 < 60) { g.fillStyle = '#48375a'; g.fillRect(PX(b.x0), PZ(b.z0), (b.x1 - b.x0) * 2, (b.z1 - b.z0) * 2); }
+    // Lugares famosos: óvalo, Bajada de los Baños y la espiral del cerro
+    g.fillStyle = '#5a4b70'; g.beginPath(); g.arc(PX(OVALO.x), PZ(OVALO.z), OVALO.out * 2, 0, 7); g.fill(); g.fillStyle = '#2f5b3f'; g.beginPath(); g.arc(PX(OVALO.x), PZ(OVALO.z), OVALO.isle * 2, 0, 7); g.fill();
+    g.fillStyle = '#5a4b70'; g.fillRect(PX(BAJADA.x - 26), PZ(BAJADA.z - BAJADA.w), 104, BAJADA.w * 4); g.fillStyle = '#c98a4a'; g.fillRect(PX(BAJADA.x - 1.8), PZ(BAJADA.z - 26), 7, 104);
+    g.fillStyle = '#5b4636'; g.beginPath(); g.arc(PX(CERRO.x), PZ(CERRO.z), CERRO.R * 2, 0, 7); g.fill(); g.setLineDash([]); g.strokeStyle = '#a08fb8'; g.lineWidth = 8; g.beginPath(); g.moveTo(PX(CERRO.x - 27), PZ(CERRO.z - 18)); for (let u = 0; u <= CERRO.U; u += 0.2) g.lineTo(PX(cerroP(u)[0]), PZ(cerroP(u)[1])); g.stroke(); g.fillStyle = '#a08fb8'; g.beginPath(); g.arc(PX(CERRO.x), PZ(CERRO.z), CERRO.top * 2, 0, 7); g.fill();
     g.fillStyle = '#ffd23f'; for (const b of bumps) g.fillRect(PX(b.x) - (b.ns ? 11 : 2), PZ(b.z) - (b.ns ? 2 : 11), b.ns ? 22 : 4, b.ns ? 4 : 22);
     // Rampas: triángulo rosado
     g.fillStyle = '#ff2e88'; for (const b of ramps) { const x = PX(b.x), y = PZ(b.z); g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 6); g.lineTo(x - 7, y + 6); g.fill(); }

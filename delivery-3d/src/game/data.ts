@@ -22,22 +22,25 @@ export const RESTS: Rest[] = [
   { id: 'picaron', name: 'Picarones Doña Pocha', x: 241, z: 92.3, foods: [{ name: 'Docena de picarones', bites: ['un picarón', 'otro picarón', 'la mielcita', 'media docena', 'casi todos'], color: '#c9762b' }] },
 ];
 
-export interface Drop { x: number; z: number; cx: number; cz: number; name: string }
+export interface Drop { x: number; z: number; cx: number; cz: number; name: string; /** Lugar famoso. */ star?: string }
 // bloque (centro), lado (0 sur, 1 este, 2 norte, 3 oeste) y posición a lo largo del lado
-const D = (bx: number, bz: number, side: number, t: number, name: string): Drop => {
+const D = (bx: number, bz: number, side: number, t: number, name: string, star?: string): Drop => {
   const dx = [0, 1, 0, -1][side], dz = [1, 0, -1, 0][side], ax = Math.abs(dz), az = Math.abs(dx);
-  return { x: bx + dx * 28.3 + ax * t, z: bz + dz * 28.3 + az * t, cx: bx + dx * 24.4 + ax * t, cz: bz + dz * 24.4 + az * t, name };
+  return { x: bx + dx * 28.3 + ax * t, z: bz + dz * 28.3 + az * t, cx: bx + dx * 24.4 + ax * t, cz: bz + dz * 24.4 + az * t, name, star };
 };
 export const DROPS: Drop[] = [
-  D(-64, -64, 0, 10, 'la casa que no tiene número'), D(-64, -64, 2, -10, 'la casa al costado de la otra casa'), D(-64, -64, 1, 0, 'la reja negra (todas son negras)'),
-  D(0, -64, 0, -10, 'donde ladra el perro'), D(0, -64, 2, 0, 'la casa con el foco prendido'), D(-64, 0, 1, -10, 'frente al parque, toca fuerte'),
-  D(-64, 0, 3, 0, 'la casa de la playa (sin playa)'), D(0, 0, 0, -18, 'la banca del parque'), D(0, 0, 3, 10, 'el árbol grande del parque'),
+  { x: 257.3, z: 132.6, cx: 256.8, cz: 130.75, name: 'la cruz del cerro, "acá nomás subiendo"', star: 'cerro' },
+  D(-64, -128, 0, 0, 'el Puente de los Suspiros, lado sur', 'puente'), D(-64, -128, 2, 0, 'el Puente de los Suspiros, lado norte', 'puente'),
+  D(128, -64, 0, 2, 'el jirón Gamarra, entre las casacas y las medias', 'gamarra'), D(0, 0, 3, -13, 'la puerta de la iglesia, está en misa', 'kennedy'),
+  D(-64, -64, 0, 10, 'la tienda del óvalo, caja 4', 'kennedy'), D(-64, -64, 2, -10, 'la casa al costado de la otra casa'), D(-64, -64, 1, 0, 'la salida de la tienda, con todas sus bolsas'),
+  D(0, -64, 0, -10, 'la torre gris del óvalo, piso 20', 'kennedy'), D(0, -64, 2, 0, 'la casa con el foco prendido'), D(-64, 0, 1, -10, 'frente al parque, toca fuerte'),
+  D(-64, 0, 3, 0, 'la casa de la playa (sin playa)'), D(0, 0, 0, -18, 'la banca del parque'), D(0, 0, 3, 10, 'la municipalidad, ventanilla 9'),
   D(64, 0, 3, 0, 'la torre, piso 14, sin ascensor'), D(64, 0, 2, 10, 'recepción, pero no te dejan subir'), D(64, 0, 1, -10, 'la puerta de atrás de la torre'),
   D(0, 64, 2, 0, 'la torre lila, "ya bajo"'), D(0, 64, 0, 19, 'la salida del estacionamiento'), D(64, 64, 3, -18, 'el edificio nuevo sin timbre'),
   D(64, 64, 0, 10, 'el edificio, portón chico'), D(-64, 64, 3, 0, 'el departamento con vista al mar'), D(-64, 64, 2, 10, 'el quiosco cerrado'),
-  D(-64, -128, 0, 8, 'la casona celeste (son tres celestes)'), D(-64, -128, 3, 0, 'la bajada a los baños, sin bajar'), D(0, -128, 1, 9, 'la casona del portón verde'), D(64, -128, 0, -9, 'el segundo piso en construcción desde 1998'), D(64, -128, 2, 9, 'donde la vecina que vende gelatina'),
+  D(-64, -128, 0, 8, 'la casona celeste (son tres celestes)'), D(-64, -128, 3, 0, 'la bajada a los baños, sin bajar', 'puente'), D(0, -128, 1, 9, 'la casona del portón verde'), D(64, -128, 0, -9, 'el segundo piso en construcción desde 1998'), D(64, -128, 2, 9, 'donde la vecina que vende gelatina'),
   D(128, -128, 0, 9, 'la casa de ladrillo, al costado de la otra'), D(192, -128, 2, -9, 'subiendo, y después otra subida'), D(256, -128, 0, 0, 'la última casa antes del cerro'), D(256, -64, 1, 9, 'el portón con tres candados'), D(256, 0, 1, 0, 'la azotea, grita desde abajo'), D(256, 0, 3, -9, 'la tía del wifi libre'),
-  D(128, -64, 2, 0, 'el puesto 418, piso 5, galería B'), D(192, -64, 0, -10, 'el probador de Plaza del Jean'), D(192, -64, 2, 10, 'el almacén de la Ñata'), D(192, 0, 3, 0, 'la pileta de la Plaza Mayor'), D(192, 0, 2, 0, 'atrás de la catedral, con respeto'), D(128, 0, 2, 8, 'la notaría, cola B'),
+  D(128, -64, 2, 0, 'el puesto 418, piso 5, galería B', 'gamarra'), D(192, -64, 0, -10, 'el probador de Plaza del Jean'), D(192, -64, 2, 10, 'el almacén de la Ñata'), D(192, 0, 3, 0, 'la pileta de la Plaza Mayor'), D(192, 0, 2, 0, 'atrás de la catedral, con respeto'), D(128, 0, 2, 8, 'la notaría, cola B'),
   D(128, 64, 0, 0, 'la peluquería Glamur'), D(128, 64, 3, 0, 'el balcón que cruje'), D(192, 64, 0, 9, 'el billar, pregunta por el Zurdo'), D(256, 64, 1, 0, 'el Rímac, casa con vista al cerro'), D(256, 128, 3, 9, 'donde suena la cumbia'), D(192, 128, 0, -9, 'la casa del techo de mi tía'),
   D(128, 128, 2, 8, 'la boletería del estadio'), D(128, 128, 0, 0, 'la tribuna sur, fila 30'), D(64, 128, 2, 0, 'la lavandería La Espuma'), D(64, 128, 0, 9, 'el grifo, surtidor 3'), D(0, 128, 0, 9, 'la huaca, no toques nada'), D(0, 128, 3, 0, 'el arqueólogo de turno'), D(-64, 128, 0, -8, 'el faro, arriba'), D(-64, 128, 3, 9, 'la escultura del abrazo (los de verdad)'),
 ];

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, paint, rng } from '../world/builder';
 import { mats } from '../world/materials';
-import { hasSignal, onRoad, route, RX, RZ, TRAIN_X } from '../world/grid';
+import { groundY, hasSignal, onRoad, route, RX, RZ, TRAIN_X } from '../world/grid';
 import { carGeometry, lightMat, wheelGeometry } from './car';
 import { Character, SKINS } from './character';
 
@@ -70,7 +70,7 @@ export class Police {
       u.siren.visible = true; (u.siren.material as THREE.MeshBasicMaterial).color.set(Math.floor(this.t * 6) % 2 ? '#ff2b2b' : '#2b62ff');
       this.far = d > 38 ? this.far + dt : 0; if (d < 4.8 && this.time > 1) out = 'caught'; else if (this.far > 3) out = 'lost'; else if (this.time > 38) out = 'bored';
     }
-    for (const c of this.units) if (c.mesh.visible) { c.mesh.position.set(c.x, onRoad(c.x, c.z) ? -0.12 : 0, c.z); c.mesh.rotation.y = c.h; }
+    for (const c of this.units) if (c.mesh.visible) { c.mesh.position.set(c.x, groundY(c.x, c.z), c.z); c.mesh.rotation.y = c.h; }
     return out;
   }
 }

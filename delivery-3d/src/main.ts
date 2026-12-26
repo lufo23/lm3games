@@ -1,5 +1,6 @@
 import './style.css';
 import { Game } from './game/game';
+import { laneAt } from './world/grid';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 canvas.tabIndex = 0;
@@ -22,6 +23,6 @@ function boot() {
   };
   if (!location.hash.startsWith('#test')) requestAnimationFrame(loop);
   // Para las pruebas automáticas (#test): el tiempo avanza solo cuando se le pide
-  else (window as unknown as Record<string, unknown>).toque = { game, step: (sec: number) => { for (let t = 0; t < sec; t += 1 / 50) game.update(1 / 50); }, render: () => game.render() };
+  else (window as unknown as Record<string, unknown>).toque = { game, step: (sec: number) => { for (let t = 0; t < sec; t += 1 / 50) game.update(1 / 50); }, render: () => game.render(), lane: laneAt };
 }
 boot();

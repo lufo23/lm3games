@@ -101,12 +101,12 @@ export function cables(b: Builder, x: number, z: number, dx: number, dz: number,
   }
 }
 
-/** Cerro con casitas de colores y la cruz arriba. Va sin niebla para verse de lejos. */
+/** Cerro lejano con casitas de colores. Va sin niebla para verse de lejos. */
 export function cerro(x: number, z: number) {
   const b = new Builder(), g = new THREE.Group(), R = 105, H = 78, y = (r: number, a: number) => H * Math.pow(Math.max(0, 1 - r / R), 1.15) + Math.sin(a * 5) * 3 * (r / R); const pos: number[] = [], idx: number[] = [], N = 36, M = 12;
   for (let i = 0; i <= M; i++) for (let k = 0; k <= N; k++) { const r = (i / M) * R, a = (k / N) * Math.PI * 2; pos.push(Math.cos(a) * r, y(r, a) - (i === M ? 6 : 0), Math.sin(a) * r); } for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const p = i * (N + 1) + k; idx.push(p, p + 1, p + N + 1, p + 1, p + N + 2, p + N + 1); }
   const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); m.setIndex(idx); m.computeVertexNormals(); b.add(m, '#b59a78', 0, 0, 0);
   const C = ['#ff8a7a', '#ffd98a', '#8fd0e0', '#a9dc9a', '#f0a8cc', '#ffffff', '#ffb27a', '#b9a3e0']; for (let i = 0; i < 330; i++) { const r = 34 + ((i * 37) % 70), a = i * 2.39996, s = 4 + (i % 4); b.box(s, 5.5, s, Math.cos(a) * r, y(r, a) - 2.4, Math.sin(a) * r, C[(i * 5) % 8], { ry: a }); }
-  b.box(1, 15, 1, 0, H - 2, 0, '#fff6da'); b.box(7, 1, 1, 0, H + 8, 0, '#fff6da'); const q = b.build(false); q.traverse((o) => { if (o instanceof THREE.Mesh) o.material = FAR; }); g.add(q); g.position.set(x, -2, z); return g;
+  const q = b.build(false); q.traverse((o) => { if (o instanceof THREE.Mesh) o.material = FAR; }); g.add(q); g.position.set(x, -2, z); return g;
 }
 export const FAR = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });

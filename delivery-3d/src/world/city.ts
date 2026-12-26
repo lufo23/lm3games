@@ -5,7 +5,8 @@ import { Builder, rng, paint, mergeGeometries, type Box } from './builder';
 import { foliage, signTex } from './materials';
 import { garden, houseShell, palm, plant, type HouseStyle } from './house';
 import { parkedCar, type CarType } from '../actors/car';
-import { BUMPS, BX, BZ, district, hasSignal, HOLES, inGrid, RAMP, RAMPS, RX, RZ, signalFor, TRAIN_X, X0, X1, Z0, Z1 } from './grid';
+import { barranco, cerroReal, estacionGamarra, gente, jiron, lados, ovalo, parqueKennedy, torreGris } from './lugares';
+import { BAJADA, BUMPS, BX, BZ, district, hasSignal, HOLES, inGrid, OVALO, RAMP, RAMPS, RX, RZ, signalFor, TRAIN_X, X0, X1, Z0, Z1 } from './grid';
 import { abrazo, bandera, cables, casona, catedral, cerro, estadio, FAR, faro, galeria, grifo, huaca, ladrillo, localSign, puesto, type Sign } from './lima';
 
 const HOUSES: HouseStyle[] = [
@@ -39,15 +40,25 @@ export function buildCity(scene: THREE.Scene): City {
   };
 
   // ---------- Suelo, pistas y marcas ----------
-  const g = new Builder(), WX = X1 - X0, WZ = Z1 - Z0, MX = (X0 + X1) / 2;
-  g.floor(WX, WZ, MX, -0.12, 0, '#5d6168', { mat: 'asphalt', tex: 9 });
+  const ovalSigns: Parameters<Sign>[] = [], g = new Builder(), WX = X1 - X0, WZ = Z1 - Z0, MX = (X0 + X1) / 2;
+  // El asfalto deja un hueco donde baja la quebrada de Barranco
+  const Q = { x0: BAJADA.x - BAJADA.half, x1: BAJADA.x + BAJADA.half, z0: BAJADA.z - BAJADA.w - 0.2, z1: BAJADA.z + BAJADA.w + 0.2 }, plane = (x0: number, x1: number, z0: number, z1: number) => g.floor(x1 - x0, z1 - z0, (x0 + x1) / 2, -0.12, (z0 + z1) / 2, '#5d6168', { mat: 'asphalt', tex: 9 });
+  plane(X0, X1, Z0, Q.z0); plane(X0, X1, Q.z1, Z1); plane(X0, Q.x0, Q.z0, Q.z1); plane(Q.x1, X1, Q.z0, Q.z1);
   const dash = (ns: boolean, p: number, c: number) => {
     const f = (w: number, d: number, o: number, t: number, col: string) => (ns ? g.floor(w, d, o, -0.1, t, col) : g.floor(d, w, t, -0.1, o, col));
-    for (let i = -5; i <= 5; i++) f(0.16, 2.2, p, c + i * 4.6, '#ffd25a');
-    for (const s of [-1, 1]) for (let k = -4; k <= 4; k++) f(0.62, 2.6, p + k * 1.25, c + s * 24.2, '#f4f4ef');
+    const o = (t: number) => (ns ? Math.hypot(p - OVALO.x, t - OVALO.z) : Math.hypot(t - OVALO.x, p - OVALO.z)); for (let i = -5; i <= 5; i++) if (o(c + i * 4.6) > OVALO.out) f(0.16, 2.2, p, c + i * 4.6, '#ffd25a');
+    for (const s of [-1, 1]) { const t = c + s * (o(c + s * 24.2) < OVALO.out ? 17.4 : 24.2); for (let k = -4; k <= 4; k++) f(0.62, 2.6, p + k * 1.25, t, '#f4f4ef'); }
   };
   for (const p of RX) for (const c of BZ) dash(true, p, c); for (const p of RZ) for (const c of BX) dash(false, p, c);
-  for (const cx of BX) for (const cz of BZ) { g.box(52, 0.12, 52, cx, -0.12, cz, '#b9b5ac', { r: 0.05 }); g.floor(51.4, 51.4, cx, 0.004, cz, '#d6d0c4', { mat: 'tile', tex: 2.2 }); }
+  for (const cx of BX) for (const cz of BZ) {
+    if (cx === BAJADA.x && cz === BAJADA.z) { for (const e of [-1, 1]) { const d = 26 - BAJADA.w - 0.2; g.box(52, 0.12, d, cx, -0.12, cz + e * (26 - d / 2), '#b9b5ac'); g.floor(51.4, d - 0.3, cx, 0.004, cz + e * (26 - d / 2 - 0.15), '#d6d0c4', { mat: 'tile', tex: 2.2 }); g.box(6, 0.12, 9.4, cx + e * 23, -0.12, cz, '#b9b5ac'); g.floor(5.7, 9.4, cx + e * 22.85, 0.004, cz, '#d6d0c4', { mat: 'tile', tex: 2.2 }); } continue; }
+    const ox = OVALO.x - cx, oz = OVALO.z - cz;
+    if (Math.abs(ox) < 33 && Math.abs(oz) < 33) { // esquina recortada para que entre el óvalo
+      const sx = Math.sign(ox), sz = Math.sign(oz), cut = (h: number, R: number) => { const e = 32 - Math.sqrt(R * R - (32 - h) ** 2), pt = [new THREE.Vector2(-sx * h, -sz * h), new THREE.Vector2(sx * h, -sz * h)]; const a0 = Math.atan2(sz * e - oz, sx * h - ox), a1 = Math.atan2(sz * h - oz, sx * e - ox), da = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)); for (let i = 0; i <= 14; i++) pt.push(new THREE.Vector2(ox + Math.cos(a0 + (da * i) / 14) * R, oz + Math.sin(a0 + (da * i) / 14) * R)); pt.push(new THREE.Vector2(-sx * h, sz * h)); return new THREE.Shape(pt.map((v) => new THREE.Vector2(v.x, -v.y))); };
+      const slab = new THREE.ExtrudeGeometry(cut(26, OVALO.out), { depth: 0.12, bevelEnabled: false }); slab.rotateX(-PI / 2); g.add(slab, '#b9b5ac', cx, -0.12, cz); const top = new THREE.ShapeGeometry(cut(25.7, OVALO.out + 0.3)); top.rotateX(-PI / 2); g.add(top, '#d6d0c4', cx, 0.004, cz, { mat: 'tile', tex: 2.2 }); continue;
+    }
+    g.box(52, 0.12, 52, cx, -0.12, cz, '#b9b5ac', { r: 0.05 }); g.floor(51.4, 51.4, cx, 0.004, cz, '#d6d0c4', { mat: 'tile', tex: 2.2 });
+  }
   for (const b of BUMPS) g.at(b.x, b.z, b.ns ? 0 : PI / 2, () => {
     const h = new THREE.CylinderGeometry(0.62, 0.62, 11.4, 16, 1, false); h.scale(0.24, 1, 1); h.rotateZ(PI / 2); g.add(h, '#33363b', 0, -0.13, 0);
     for (let i = -5; i <= 5; i++) if (i % 2) g.box(0.95, 0.06, 0.7, i * 1.03, -0.04, 0, '#ffd23f', { r: 0.02 });
@@ -74,6 +85,7 @@ export function buildCity(scene: THREE.Scene): City {
   for (const s of [-1, 1]) g.box(3, 1.4, 280, -112.5, -1.45, s * 311, '#c7b08a');
   // Límites invisibles de la ciudad
   for (const z of [Z0 - 5.4, Z1 + 5.4]) g.block(WX + 40, 6, 1, MX, 0, z, false); g.block(1, 6, WZ + 20, X1 + 5.4, 0, 0, false); g.block(0.4, 1.2, WZ + 20, -112.6, 0, 0, false);
+  ovalo(g, (t, bg, fg, w, h, x, y, z, ry, sub) => ovalSigns.push([t, bg, fg, w, h, x, y, z, ry, sub]));
   group.add(g.build()); colliders.push(...g.colliders);
 
   // ---------- Malecón ----------
@@ -133,33 +145,28 @@ export function buildCity(scene: THREE.Scene): City {
     for (const e of [1, -1]) b.at(cx + e * 15.5, cz, (e * PI) / 2, () => casona(b, 17.8, 12, COLONIAL[(seed + e + 4) % 6], '#5a3320', 2));
   };
 
+  const gal = (b: Builder, x: number, z: number, ry: number, w: number, d: number, floors: number, c: string, names: [string, string, string][]) => b.at(x, z, ry, () => { galeria(b, w, d, floors, c, names, localSign(b, sign, ry)); lados(b, w, d, floors); });
+
   // ---------- Manzanas ----------
   const plan: Record<string, (b: Builder, cx: number, cz: number) => void> = {
     // Barranco: casonas de colores
-    '-64,-128': (b, x, z) => { for (const s of [1, -1] as const) row(b, x, z, s, [11, 10.5, 11.5, 11], (w, i) => { const k = i + (s > 0 ? 0 : 2); casona(b, w - 0.2, 11, ['#e86f5c', '#f4c95d', '#6fb7b0', '#f2ede0', '#b58cc9', '#8fb6e0'][k % 6], '#ffffff', k % 2 ? 1 : 2); }); b.floor(44, 15, x, 0.01, z, '#7cc054', { mat: 'grass', tex: 6 }); for (const q of [-16, -5, 6, 17]) b.at(x + q, z, q, () => palm(b, 7)); afiche(x, z, true, -15, 0); },
+    '-64,-128': (b) => barranco(b, sign, tree, bench),
     '0,-128': (b, x, z) => { shop(b, x, z + 14.6, 0, 13, 2, '#f4c95d', '#8a2f5a', 'ANTICUCHOS TÍA MECHA', '#17101f', '#ff8a2b', 'Al carbón y sin apuro'); for (const [q, c, f] of [[-14.5, '#6fb7b0', 2], [14.5, '#e86f5c', 1]] as const) b.at(x + q, z + 15, 0, () => casona(b, 15, 11, c, '#ffffff', f)); row(b, x, z, -1, [15, 14, 15], (w, i) => casona(b, w - 0.2, 11, ['#b58cc9', '#f2ede0', '#f0a35e'][i], '#2f5a3a', 2 - (i % 2))); b.floor(44, 15, x, 0.01, z, '#7cc054', { mat: 'grass', tex: 6 }); for (const q of [-15, 0, 15]) tree(x + q, z, 2, 1.3); },
     '64,-128': (b, x, z) => { barrio(b, x, z, 2); }, '128,-128': (b, x, z) => { barrio(b, x, z, 9); }, '192,-128': (b, x, z) => { barrio(b, x, z, 5); }, '256,-128': (b, x, z) => { barrio(b, x, z, 12); },
     // Miraflores: casas, parque, departamentos y malecón
-    '-64,-64': (b) => { yard(b, -64, -64); house(b, -57, -54.5, 0, 2); house(b, -78.5, -54.5, 0, 1); house(b, -78.5, -73.5, PI, 3); house(b, -58, -73.5, PI, 5); for (const [x, z] of [[-43.6, -56], [-68.8, -64], [-49, -64], [-43.6, -60]]) tree(x, z); },
-    '0,-64': (b) => { yard(b, 0, -64); house(b, -13, -54.5, 0, 2); house(b, 8.5, -54.5, 0, 0); house(b, -9, -73.5, PI, 4); house(b, 13, -73.5, PI, 1); for (const [x, z] of [[0, -64], [-19, -64], [19, -64], [20, -46]]) tree(x, z); },
-    '-64,0': (b) => { yard(b, -64, 0); house(b, -54.5, -8.5, PI / 2, 0); house(b, -54.5, 13, PI / 2, 4); house(b, -73.5, -13, -PI / 2, 2); house(b, -73.5, 8.5, -PI / 2, 5); for (const [x, z] of [[-64, 0], [-64, 18], [-64, -18], [-46, 2]]) tree(x, z); },
-    '0,0': (b) => { yard(b, 0, 0);
-    for (const a of [0, 1, 2, 3]) b.at(0, 0, (a * Math.PI) / 2, () => b.floor(3, 17, 0, 0.02, 14.2, '#e6d3b0', { mat: 'tile', tex: 2 }));
-    const ring = new THREE.RingGeometry(5.6, 8.6, 40); ring.rotateX(-Math.PI / 2); b.add(ring, '#e6d3b0', 0, 0.024, 0, { mat: 'tile', tex: 2 });
-    b.cyl(4.4, 4.6, 0.5, 0, 0, 0, '#efe6d6', { seg: 32, solid: true, cam: false }); b.cyl(4.1, 4.1, 0.04, 0, 0.44, 0, '#3db7dd', { mat: 'pool', seg: 32 });
-    b.cyl(0.3, 0.5, 1.8, 0, 0.3, 0, '#efe6d6'); b.cyl(1.5, 0.4, 0.35, 0, 1.6, 0, '#efe6d6', { seg: 20 }); b.cyl(1.3, 1.3, 0.03, 0, 1.93, 0, '#3db7dd', { mat: 'pool', seg: 20 });
-    // Monumento al pollo a la brasa
-    b.at(0, 0, 0.7, () => chicken(b), 1.95);
-    kiosk(b, sign);
-    for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i * Math.PI) / 2; b.at(Math.sin(a) * 9.6, Math.cos(a) * 9.6, a + Math.PI, () => bench(b)); }
-    // Juegos para niños
-    b.floor(9, 8, 15.4, 0.02, -15.4, '#f0cf8f', { mat: 'grass', tex: 4 });
-    b.box(0.12, 2.4, 0.12, 12.6, 0, -13.5, '#e4573d'); b.box(0.12, 2.4, 0.12, 16.2, 0, -13.5, '#e4573d'); b.box(3.8, 0.12, 0.12, 14.4, 2.35, -13.5, '#2f7fd1'); for (const x of [13.6, 15.2]) { for (const k of [-0.22, 0.22]) b.box(0.02, 1.8, 0.02, x + k, 0.55, -13.5, '#444'); b.box(0.52, 0.05, 0.24, x, 0.52, -13.5, '#ffcf4a'); }
-    b.box(1.3, 0.1, 1.3, 17.8, 1.6, -17.6, '#ffcf4a'); for (const kx of [-0.6, 0.6]) for (const kz of [-0.6, 0.6]) b.box(0.1, 2.5, 0.1, 17.8 + kx, 0, -17.6 + kz, '#2f7fd1'); b.box(0.8, 0.07, 3, 15.9, 0.8, -17.6, '#e4573d', { ry: Math.PI / 2, rx: 0.56 }); b.cyl(0, 1.25, 0.8, 17.8, 2.5, -17.6, '#e4573d', { seg: 4, ry: Math.PI / 4 });
-    b.block(1.6, 2, 1.6, 17.8, 0, -17.6, false);
-    for (let i = 0; i < 26; i++) { const a = r() * 6.28, d = 11 + r() * 11, x = Math.sin(a) * d, z = Math.cos(a) * d; if (Math.abs(x) < 3 || Math.abs(z) < 3 || (x > 9 && z < -9)) continue; tree(x, z, Math.floor(r() * 2), 0.9 + r() * 0.5); }
-    for (let i = 0; i < 40; i++) { const a = (i / 40) * 6.28; if (Math.abs(Math.sin(a * 2)) < 0.35) continue; b.ball(0.32, Math.sin(a) * 9.05, 0.2, Math.cos(a) * 9.05, ['#ff5d6c', '#ffd23f', '#ff8fc7', '#5fae4b'][i % 4], { seg: 7 }); }
+    '-64,-64': (b) => {
+      yard(b, -64, -64); house(b, -78.5, -73.5, PI, 3); house(b, -58, -73.5, PI, 5); house(b, -79.5, -54.5, 0, 1); for (const [x, z] of [[-68.8, -65], [-49, -65], [-71, -56]]) tree(x, z);
+      // La tienda grande del óvalo
+      b.box(23, 13, 15, -54, 0, -51.4, '#eef1f2', { solid: true }); b.box(23.4, 0.5, 15.4, -54, 13, -51.4, '#7a1f6b'); b.box(23.3, 1, 15.3, -54, 4, -51.4, '#7a1f6b'); for (let i = 0; i < 7; i++) b.box(2.7, 3.2, 0.1, -63.6 + i * 3.2, 0.4, -43.85, '#ffdca2', { mat: 'glow' }); for (let i = 0; i < 4; i++) b.box(0.1, 3.2, 2.9, -42.45, 0.4, -56.9 + i * 3.5, '#ffdca2', { mat: 'glow' }); for (let i = 0; i < 6; i++) b.box(0.24, 7.6, 0.24, -42.4, 5.2, -58 + i * 2.6, '#cfd4d8');
+      sign('LA CUOTA', '#7a1f6b', '#ffffff', 11, 2.6, -54, 9, -43.8, 0, 'Llévatelo en 48 meses'); sign('LA CUOTA', '#7a1f6b', '#ffffff', 9, 2.4, -42.2, 9, -51.4, PI / 2, 'Llévatelo en 48 meses'); b.box(9, 4.6, 0.5, -50, 14.6, -45.4, '#22252a'); for (const x of [-53, -47]) b.box(0.3, 2, 0.3, x, 13, -45.4, '#6d747b'); sign('¿YA TE ENDEUDASTE HOY?', '#ff2e88', '#ffffff', 8.6, 4.2, -50, 16.9, -45.1, 0, 'Hazlo por ti');
     },
+    '0,-64': (b) => {
+      yard(b, 0, -64); house(b, -9, -73.5, PI, 4); house(b, 13, -73.5, PI, 1); for (const [x, z] of [[0, -64.5], [-19, -65], [19, -65]]) tree(x, z);
+      b.at(-13, -51.6, 0, () => torreGris(b, 16, 34, 14)); sign('BANCO DEL INTERÉS', '#2f5fb8', '#ff8a2b', 9, 1.3, -13, 5.2, -43.6, 0, 'El interés es todo suyo'); b.box(9.3, 1.5, 0.3, -13, 4.45, -43.9, '#20386b');
+      b.tower(13, 24, 13, 3.4, 3.6, -51, '#c9b8a6', 3); b.box(13.4, 3.8, 13.4, 3.4, 0, -51, '#5a3a34', { solid: true }); b.box(13.6, 0.5, 13.6, 3.4, 27.6, -51, '#c98a5e'); for (let i = 1; i < 8; i++) b.box(13.3, 0.4, 13.3, 3.4, 3.4 + i * 3, -51, '#c98a5e'); b.box(11, 2.4, 0.1, 3.4, 0.4, -44.25, '#ffdca2', { mat: 'glow' }); sign('PAYASO BURGER', '#d3122a', '#ffd23f', 9, 1.2, 3.4, 3.4, -44.1, 0, 'Cajita triste'); shop(b, 17, -50.4, 0, 12, 2, '#f1e7d6', '#1f8a4c', 'CAFÉ LA ESPERA', '#1f4a3a', '#ffe7a0', 'Con enchufe');
+    },
+    '-64,0': (b) => { yard(b, -64, 0); house(b, -54.5, -8.5, PI / 2, 0); house(b, -54.5, 13, PI / 2, 4); house(b, -73.5, -13, -PI / 2, 2); house(b, -73.5, 8.5, -PI / 2, 5); for (const [x, z] of [[-64, 0], [-64, 18], [-64, -18], [-46, 2]]) tree(x, z); },
+    '0,0': (b) => { parqueKennedy(b, sign, tree, bench, chicken); kiosk(b, sign); },
     '-64,64': (b) => {
     shop(b, -48, 50, Math.PI / 2, 15, 2, '#bfe4ee', '#1f86b5', 'LM3 POOL', '#0d5d8a', '#ffffff', 'Piscinas y equipos'); shop(b, -48, 66, Math.PI / 2, 14, 3, '#f3e3c4', '#d8433a', 'CEVICHERÍA', '#0f6f8f', '#ffffff', 'El Puerto'); shop(b, -48, 81, Math.PI / 2, 12, 2, '#eab0a0', '#8d5bc1', 'TALLER EL TÍO', '#1b1f26', '#ffcf4a', 'Motos y parches');
     b.tower(16, 25, 18, -78, 0, 53, '#f4e6cf', 3.1, true); b.tower(16, 31, 18, -78, 0, 76, '#cfe0ea', 3.1, true); for (const [z, h] of [[53, 25], [76, 31]]) { b.box(16.4, 0.6, 18.4, -78, h, z, '#ffffff'); b.box(16.6, 3.2, 18.6, -78, 0, z, '#8f7a66'); for (let i = 1; i < h / 3.1 - 1; i++) b.box(1.3, 0.9, 14, -86.4, i * 3.1 + 0.4, z, '#ffffff'); }
@@ -200,13 +207,13 @@ export function buildCity(scene: THREE.Scene): City {
     '64,128': (b, x, z) => { b.at(x, z + 9, 0, () => grifo(b, localSign(b, sign, 0))); shop(b, x - 14.5, z - 14.6, PI, 14, 3, '#cfe0c4', '#c4005a', 'HOSTAL EL SUSPIRO', '#c4005a', '#ffffff', 'Por horas o por siglos'); shop(b, x, z - 14.6, PI, 14, 2, '#f7e3b0', '#2f7fd1', 'LAVANDERÍA LA ESPUMA', '#2f7fd1', '#ffffff'); shop(b, x + 14.5, z - 14.6, PI, 14, 4, '#e9b7a6', '#1f8a4c', 'COPIAS E INTERNET', '#ffd23f', '#17101f', 'Se imprimen excusas'); },
     // Gamarra: galerías
     '128,-64': (b, x, z) => {
-      shop(b, x - 14.8, z + 14.6, 0, 14, 3, '#ffd98a', '#ff7a2b', 'JUGUERÍA VITAMÍNICA', '#ff7a2b', '#ffffff', 'Con yapa'); row(b, x + 7.3, z, 1, [14.5, 14.5], (w, i, put) => galeria(b, w - 0.2, 12, 5 + i, ['#d9e4ea', '#f3d2dc'][i], [[['GALERÍA EL REY', '#5b1fd0', '#ffd23f'], ['JEANS A S/ 20', '#17101f', '#d6ff3f'], ['MEDIAS X MAYOR', '#ff2e88', '#ffffff']], [['MUNDO POLO', '#d3122a', '#ffffff'], ['SE ESTAMPA TODO', '#ffd23f', '#17101f'], ['2 POR 1', '#35d6ff', '#17101f']]][i] as [string, string, string][], put));
-      row(b, x, z, -1, [15, 14, 15], (w, i, put) => galeria(b, w - 0.2, 12, 6 - i, ['#ffe2c4', '#cfeadb', '#e6dcff'][i], [[['TELAS DON HILO', '#1f8a4c', '#ffffff'], ['BUZOS', '#ff7a2b', '#ffffff']], [['TODO A 10', '#ff2e88', '#d6ff3f'], ['CASI TODO', '#17101f', '#ffffff']], [['IMPORTACIONES YA', '#2f5fb8', '#ffd23f'], ['REMATE FINAL N° 47', '#d3122a', '#ffffff']]][i] as [string, string, string][], put));
-      b.floor(44, 17, x, 0.01, z, '#a9a59c', { mat: 'asphalt', tex: 8 }); for (let i = 0; i < 8; i++) puesto(b, x - 19 + i * 5.4, z + (i % 2 ? 3 : -3), i, i);
+      shop(b, x - 14.8, z + 14.6, 0, 14, 3, '#ffd98a', '#ff7a2b', 'JUGUERÍA VITAMÍNICA', '#ff7a2b', '#ffffff', 'Con yapa');
+      gal(b, x - 12.7, z - 7, PI / 2, 27, 16, 6, '#d9e4ea', [['GALERÍA EL REY', '#5b1fd0', '#ffd23f'], ['JEANS A S/ 20', '#17101f', '#d6ff3f'], ['MEDIAS X MAYOR', '#ff2e88', '#ffffff']]); gal(b, x + 12.7, z - 10.4, -PI / 2, 20.6, 16, 5, '#f3d2dc', [['MUNDO POLO', '#d3122a', '#ffffff'], ['SE ESTAMPA TODO', '#ffd23f', '#17101f'], ['2 POR 1', '#35d6ff', '#17101f']]); gal(b, x + 12.7, z + 10.4, -PI / 2, 20.6, 16, 7, '#ffe2c4', [['TODO A 10', '#ff2e88', '#d6ff3f'], ['CASI TODO', '#17101f', '#ffffff']]);
+      jiron(b, x, z, sign, 0); sign('TELAS DON HILO', '#1f8a4c', '#ffffff', 11, 1.3, x + 12.7, 5.4, z + 20.95, 0, 'Por metro o por cariño'); sign('BUZOS Y MÁS BUZOS', '#ff7a2b', '#ffffff', 11, 1.3, x + 12.7, 5.4, z - 20.95, PI); sign('GALERÍA EL REY', '#5b1fd0', '#ffd23f', 11, 1.3, x - 12.7, 5.4, z - 20.75, PI, 'Seis pisos sin ascensor'); sign('REMATE FINAL N° 47', '#d3122a', '#ffffff', 13, 1.5, x + 20.95, 5.6, z + 10, PI / 2, 'Ahora sí el último');
     },
     '192,-64': (b, x, z) => {
-      for (const s of [1, -1] as const) row(b, x, z, s, [15, 14, 15], (w, i, put) => { const k = i + (s > 0 ? 0 : 3); galeria(b, w - 0.2, 12, 4 + ((k * 3) % 4), ['#f3d2dc', '#d9e4ea', '#fff0cf', '#cfeadb', '#ffe2c4', '#e6dcff'][k], [[['PLAZA DEL JEAN', '#2f5fb8', '#ffffff'], ['OFERTA', '#ffd23f', '#d3122a']], [['CHOMPAS LA ABUELA', '#8a2f5a', '#ffffff'], ['ABRIGAN DE VERDAD', '#17101f', '#d6ff3f']], [['ZAPATILLAS FLASH', '#17101f', '#35d6ff'], ['TALLA ÚNICA', '#ff2e88', '#ffffff']], [['BOTONES Y CIERRES', '#1f8a4c', '#ffd23f']], [['PIJAMAS ELEGANTES', '#5b1fd0', '#ffffff'], ['PARA SALIR', '#ff7a2b', '#ffffff']], [['GALERÍA LA ÑATA', '#d3122a', '#ffd23f']]][k] as [string, string, string][], put); });
-      b.floor(44, 17, x, 0.01, z, '#a9a59c', { mat: 'asphalt', tex: 8 }); for (let i = 0; i < 8; i++) puesto(b, x - 19 + i * 5.4, z + (i % 2 ? -3 : 3), i, i + 2);
+      ([[-1, 1, 5, '#cfeadb', [['PLAZA DEL JEAN', '#2f5fb8', '#ffffff'], ['OFERTA', '#ffd23f', '#d3122a']]], [-1, -1, 7, '#fff0cf', [['CHOMPAS LA ABUELA', '#8a2f5a', '#ffffff'], ['ABRIGAN DE VERDAD', '#17101f', '#d6ff3f']]], [1, 1, 6, '#f3d2dc', [['ZAPATILLAS FLASH', '#17101f', '#35d6ff'], ['TALLA ÚNICA', '#ff2e88', '#ffffff']]], [1, -1, 4, '#e6dcff', [['PIJAMAS ELEGANTES', '#5b1fd0', '#ffffff'], ['PARA SALIR', '#ff7a2b', '#ffffff']]]] as [number, number, number, string, [string, string, string][]][]).forEach(([e, s, f, c, n]) => { gal(b, x + e * 12.7, z + s * 10.4, (-e * PI) / 2, 20.6, 16, f, c, n); sign(n[0][0], n[0][1], n[0][2], 11, 1.3, x + e * 12.7, 5.4, z + s * 20.95, s > 0 ? 0 : PI); });
+      jiron(b, x, z, sign, 5); sign('GALERÍA LA ÑATA', '#d3122a', '#ffd23f', 13, 1.5, x - 20.95, 5.6, z - 10, -PI / 2, 'La original'); sign('BOTONES Y CIERRES', '#1f8a4c', '#ffd23f', 13, 1.5, x - 20.95, 5.6, z + 10, -PI / 2);
     },
     // Centro de Lima: casonas, plaza y catedral
     '128,0': (b, x, z) => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#c9604f', '#5a3320', 'SANGUCHES EL VIRREY', '#5a1f1a', '#ffd23f', 'Desde ayer'); centro(b, x, z, 1, [['NOTARÍA AL PASO', '#17101f', '#ffffff'], ['EMOLIENTE', '#1f8a4c', '#ffffff'], ['LIBRERÍA EL SELLO', '#2f5fb8', '#ffffff']], 14); },
@@ -219,34 +226,36 @@ export function buildCity(scene: THREE.Scene): City {
     },
     // La Victoria, Rímac y San Juan de Lurigancho
     '128,128': (b, x, z) => { estadio2(b, x, z); },
-    '192,128': (b, x, z) => { barrio(b, x, z, 7); }, '256,0': (b, x, z) => { barrio(b, x, z, 3); }, '256,128': (b, x, z) => { barrio(b, x, z, 14); },
+    '192,128': (b, x, z) => { barrio(b, x, z, 7); }, '256,0': (b, x, z) => { barrio(b, x, z, 3); }, '256,128': (b, x, z) => { cerroReal(b, sign); for (const [i, [ex, ez]] of [[1, -1], [1, 1], [-1, 1]].entries()) b.at(x + ex * 19.4, z + ez * 19.4, ez > 0 ? 0 : PI, () => ladrillo(b, 6.6, 6.6, 2 + (i % 2), PINTA[(i * 3 + 1) % 8], i + 3)); },
     '256,-64': (b, x, z) => { barrio(b, x, z, 6, () => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#f29bb8', '#d8433a', 'BROASTER EL CERRITO', '#d3122a', '#ffffff', 'Crocante con ají'); return 14; }); },
     '256,64': (b, x, z) => { barrio(b, x, z, 10, () => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#a9cf7a', '#5b1fd0', 'PICARONES DOÑA POCHA', '#5b1fd0', '#ffd23f', 'Miel sin límite'); return 14; }); },
   };
   const estadio2 = (b: Builder, x: number, z: number) => { b.at(x, z, 0, () => estadio(b)); sign('ESTADIO DE LA CUADRA', '#17101f', '#ffd23f', 16, 1.8, x, 5.2, z + 21.05, 0, 'Hoy: solteros contra casados'); sign('ESTADIO DE LA CUADRA', '#17101f', '#ffd23f', 16, 1.8, x, 5.2, z - 21.05, PI); };
 
   for (const cx of BX) for (const cz of BZ) cell(cx, cz, (b) => {
-    plan[cx + ',' + cz](b, cx, cz); const D = district(cx, cz), popular = cx >= 128 || cz === -128 && cx === 64, puestos = D === 'Gamarra' || D === 'La Victoria' || D === 'Rímac';
+    plan[cx + ',' + cz](b, cx, cz); if (cx === 0 && cz === 0) for (const q of ovalSigns) sign(...q); const D = district(cx, cz), popular = cx >= 128 || cz === -128 && cx === 64, puestos = D === 'Gamarra' || D === 'La Victoria' || D === 'Rímac';
     for (let i = 0; i < 4; i++) {
       const a = (i * PI) / 2, dx = Math.round(Math.sin(a)), dz = Math.round(Math.cos(a));
       for (const t of [-14, 14]) {
-        const x = cx + dx * 25.2 + dz * t, z = cz + dz * 25.2 + dx * t; if (Math.hypot(x - 39, z - 46) < 5) continue; lamps.push([x + dx * 1.1, z + dz * 1.1]);
+        const x = cx + dx * 25.2 + dz * t, z = cz + dz * 25.2 + dx * t; if (Math.hypot(x - 39, z - 46) < 5 || (cx === 256 && cz === 128 && i === 3 && t > 0)) continue; lamps.push([x + dx * 1.1, z + dz * 1.1]);
         b.at(x, z, a, () => { b.cyl(0.06, 0.1, 5.2, 0, 0, 0, '#2f4a47', { seg: 8 }); b.cyl(0.16, 0.2, 0.4, 0, 0, 0, '#2f4a47', { seg: 8 }); b.box(0.09, 0.09, 1.3, 0, 5.1, 0.55, '#2f4a47'); b.box(0.3, 0.12, 0.6, 0, 5.02, 1.1, '#2f4a47', { r: 0.04 }); b.box(0.24, 0.05, 0.5, 0, 4.98, 1.1, '#ffe7b0', { mat: 'glow' }); b.block(0.24, 5, 0.24, 0, 0, 0, false); });
       }
       if (!popular && !(cx === 64 && cz === 64)) for (const t of [-6, 6]) tree(cx + dx * 24.9 + dz * t, cz + dz * 24.9 + dx * t, 2, 0.9);
-      if (puestos) puesto(b, cx + dx * 24 + dz * 18, cz + dz * 24 + dx * 18, a, i + Math.round(cx / 64));
+      if (puestos && !(cx === 256 && cz === 128 && i === 3)) puesto(b, cx + dx * 24 + dz * 18, cz + dz * 24 + dx * 18, a, i + Math.round(cx / 64));
       bins.push([cx + dx * 24.6 + dz * 17 * (puestos ? -1 : 1), cz + dz * 24.6 + dx * 17 * (puestos ? -1 : 1)]);
     }
-    if (popular) { cables(b, cx - 20.5, cz + 25.3, 1, 0, 3, 13.6); cables(b, cx + 25.3, cz - 20.5, 0, 1, 3, 13.6); }
+    if (D === 'Gamarra') for (let i = 0; i < 6; i++) { const e = i % 2 ? 1 : -1; gente(b, cx - 18 + i * 7.3, cz + e * 24.3, i * 1.9, i * 5 + cx); }
+    if (popular && !(cx === 256 && cz === 128)) { cables(b, cx - 20.5, cz + 25.3, 1, 0, 3, 13.6); cables(b, cx + 25.3, cz - 20.5, 0, 1, 3, 13.6); }
   });
 
   // ---------- Tren elevado ----------
   for (const cz of BZ) cell(TRAIN_X, cz, (b) => {
     const x = TRAIN_X, C = '#cfcac0'; b.box(3, 0.8, 64, x, 6.3, cz, C); for (const s of [-1, 1]) { b.box(0.2, 0.75, 64, x + s * 1.5, 6.9, cz, '#e4dfd4'); b.box(0.1, 0.12, 64, x + s * 0.7, 7.1, cz, '#6d747b'); }
     for (const t of [-21, -7, 7, 21]) { b.box(0.8, 6, 1.1, x, -0.12, cz + t, C, { r: 0.12, solid: true }); b.box(2.6, 0.5, 1.3, x, 5.85, cz + t, C); for (let i = 0; i < 4; i++) b.box(0.84, 0.2, 1.14, x, 0.3 + i * 0.4, cz + t, i % 2 ? '#17181a' : '#ffd23f'); }
+    if (cz === -64) estacionGamarra(b, x, cz, sign);
     if (cz === -64 || cz === 64) {
       for (const s of [-1, 1]) { b.box(3.6, 0.5, 40, x + s * 3.6, 6.7, cz, '#e9e4da'); b.box(0.1, 1.1, 40, x + s * 5.3, 7.2, cz, '#1f8a4c'); for (const t of [-18, -6, 6, 18]) { b.cyl(0.22, 0.22, 6.7, x + s * 6.5, 0, cz + t, C, { solid: true, cam: false }); b.box(0.14, 3.4, 0.14, x + s * 5, 7.2, cz + t, '#1f8a4c'); } b.box(2.6, 0.5, 40, x + s * 5.4, 6.2, cz, C); }
-      b.box(11.6, 0.25, 40, x, 10.6, cz, '#1f8a4c'); const t = cz < 0 ? 'ESTACIÓN GAMARRA' : 'ESTACIÓN CENTRO'; for (const s of [-1, 1]) sign(t, '#1f8a4c', '#ffffff', 9, 1.1, x, 9.8, cz + s * 20.1, s > 0 ? 0 : PI, 'Línea 1 y media');
+      b.box(11.6, 0.25, 40, x, 10.6, cz, '#1f8a4c'); if (cz < 0) for (const s of [-1, 1]) { b.box(9, 2.4, 1.6, x, 4.4, cz + s * 19.4, '#c4b69e', { r: 0.2 }); b.box(3, 1.3, 1.9, x + s * 4.6, 3.6, cz + s * 19.4, '#b3a58d', { rz: s * 0.5 }); } const t = cz < 0 ? 'ESTACIÓN GAMARRA' : 'ESTACIÓN CENTRO'; for (const s of [-1, 1]) sign(t, '#1f8a4c', '#ffffff', 9, 1.1, x, 9.8, cz + s * 20.1, s > 0 ? 0 : PI, 'Línea 1 y media');
     }
   });
   const train = new THREE.Group(); { const b = new Builder(); for (let i = 0; i < 4; i++) { const z = -22.5 + i * 15; b.box(2.7, 2.7, 14.2, 0, 0.35, z, '#f4f6f5', { r: 0.3 }); b.box(2.74, 0.5, 14, 0, 0.6, z, '#1f8a4c'); for (let k = 0; k < 6; k++) b.box(2.76, 0.95, 1.6, 0, 1.45, z - 5.5 + k * 2.2, k % 3 === 1 ? '#ffd23f' : '#22303a', { mat: 'gloss' }); } for (const s of [-1, 1]) b.box(2.2, 1.1, 0.1, 0, 1.4, s * 29.62, '#22303a', { mat: 'gloss' }); train.add(b.build()); } train.position.set(TRAIN_X, 7, 0); group.add(train);

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, paint, rng, type Box } from '../world/builder';
 import { mats } from '../world/materials';
-import { BX, BZ, groundY, hasSignal, inGrid, RX, RZ, signalFor } from '../world/grid';
+import { BX, BZ, groundY, hasSignal, inGrid, OVALO, RX, RZ, signalFor } from '../world/grid';
 import { kinds, vehicleMesh, type Kind } from './vehicles';
 import { Character, randomLook } from './character';
 
@@ -20,6 +20,11 @@ function turn(from: Seg, d: number): Seg {
   const c: [number, number] = d === from.dir ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : dx !== 0 ? [b[0], a[1]] : [a[0], b[1]];
   const p: [number, number][] = []; let len = 0;
   for (let i = 0; i <= 12; i++) { const t = i / 12, u = 1 - t; p.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]); if (i) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); }
+  if (RX[from.to[0]] === OVALO.x && RZ[from.to[1]] === OVALO.z) {
+    // Óvalo: lo rodea dejando la isla a la izquierda
+    const { x, z, lane } = OVALO, a0 = Math.atan2(a[1] - z, a[0] - x), ra = Math.hypot(a[0] - x, a[1] - z); let a1 = Math.atan2(b[1] - z, b[0] - x); while (a1 > a0) a1 -= Math.PI * 2; const n = Math.ceil((a0 - a1) / 0.2); p.length = 0; len = 0;
+    for (let i = 0; i <= n; i++) { const t = i / n, q = a0 + (a1 - a0) * t, r = ra + (lane - ra) * Math.min(1, Math.sin(Math.PI * t) * 1.6); p.push([x + Math.cos(q) * r, z + Math.sin(q) * r]); if (i) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); }
+  }
   return { p, len, dir: d, to: from.to, stop: false, ns: false };
 }
 

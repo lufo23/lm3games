@@ -28,3 +28,10 @@ Simulador cómico de delivery en moto por una ciudad peruana de caricatura. El n
 
 - Manejo (`src/actors/moto.ts`): arranque y freno más fuertes, se planta antes de retroceder, curvas más cerradas, turbo. "Con ayuda" equilibra el caballito y perdona caídas chuecas; "Libre" no.
 - 13 piruetas en `LIST` de `src/game/tricks.ts`, con multiplicador hasta x10 y rangos.
+
+## Prueba 4: lugares reales de Lima
+
+- `src/world/lugares.ts`: Parque Kennedy y óvalo, jirón y estación Gamarra, Puente de los Suspiros con su Bajada de los Baños, y Cerro San Cristóbal. Las fotos de Google Maps se miraron solo como referencia; todo está modelado por código y las marcas son inventadas.
+- Relieve en `src/world/grid.ts`: `OVALO` (sin semáforo, se rodea), `BAJADA` (se pasa por debajo o por encima del puente) y `CERRO` (espiral de 12 m de alto; `cerroWall` hace de muro). La ruta del GPS rodea el óvalo y sube el cerro.
+- Direcciones con `star` en `src/game/data.ts`: el juego las ofrece más seguido hasta que se visitan en el turno.
+- Pendientes: Malecón de Miraflores, Mercado N.° 1 de Surquillo, Plaza Mayor y Vía Expresa.

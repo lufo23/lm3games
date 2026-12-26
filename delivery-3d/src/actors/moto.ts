@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries, paint, type Box } from '../world/builder';
 import { canvasTex, mats } from '../world/materials';
 import { circleBox, lightMat } from './car';
-import { rampY } from '../world/grid';
+import { cerroWall, rampY, relief } from '../world/grid';
 import { BRAND, drawLogo } from '../brand';
 import { Character, type Look } from './character';
 
@@ -97,6 +97,7 @@ export interface RideInput { gas: number; steer: number; drift: boolean; trick?:
 export const WHEELIE = { from: 0.3, to: 0.98, crash: 1.2 };
 const G = 11.5;
 
+type Ground = (x: number, z: number, y?: number) => number;
 export class Moto {
   root = new THREE.Group();
   private lean = new THREE.Group(); private front = new THREE.Group();
@@ -111,6 +112,7 @@ export class Moto {
   wheelie = 0; stoppie = 0; superman = 0; spin = 0; flip = 0; /** Segundos de turbo que quedan. */ boost = 0; private wv = 0; private stopT = 0; private ayuda = false; /** Segundos en caballito: con ayuda, el equilibrio se va cansando. */ private tired = 0; private slope = 0; private ramp = 0; airT = 0;
   /** Segundos que duró el salto que acaba de terminar, y si cayó mal. */
   landed = 0; bad = false; vueltas = 0; mortales = 0;
+  /** Pendiente del suelo hacia adelante: solo en el cerro y la bajada. */ private grade = 0;
   fall = 0; private throwD = 2; private side = 1; wobble = 0; private t = 0;
 
   constructor() {
@@ -140,7 +142,7 @@ export class Moto {
   private calm() { this.wheelie = this.stoppie = this.superman = this.spin = this.flip = this.boost = this.wv = this.airT = this.landed = this.ramp = 0; this.bad = false; }
   crash(dist: number) { this.calm(); this.fall = 2; this.throwD = dist; this.side = Math.random() < 0.5 ? 1 : -1; }
 
-  update(dt: number, inp: RideInput, boxes: Box[], groundY: (x: number, z: number) => number) {
+  update(dt: number, inp: RideInput, boxes: Box[], groundY: Ground) {
     this.t += dt; this.impact = 0; this.landed = 0;
     if (this.fall > 0) { this.fall = Math.max(0, this.fall - dt); this.vel.multiplyScalar(Math.exp(-dt * 3.2)); this.slide(dt, boxes); this.ground(dt, groundY); this.sync(dt); return; }
     this.boost = Math.max(0, this.boost - dt); const s = this.boost ? { max: this.stats.max * 1.28, acc: this.stats.acc * 1.9, stop: this.stats.stop } : this.stats, fx = Math.sin(this.h), fz = Math.cos(this.h); let v = this.speed, lat = this.vel.x * fz - this.vel.y * fx;
@@ -169,6 +171,7 @@ this.ayuda = !!inp.assist; this.tired = up ? this.tired + dt : Math.max(0, this.
       this.wheelie += this.wv * dt; if (this.wheelie <= 0) { this.wheelie = 0; this.wv = Math.max(0, this.wv); }
       this.stoppie = ease(this.stoppie, nose ? 0.62 : 0, nose ? 5 : 8);
     }
+    if (!this.air && this.grade && Math.abs(v) > 1) v -= THREE.MathUtils.clamp(this.grade * 34, -3, 4) * dt;
     // Timón directo: responde rápido, y a más velocidad gira menos para que no se vaya
     const want = inp.steer + (this.wobble ? Math.sin(this.t * 5.3) * this.wobble : 0);
     this.steer += (want - this.steer) * (1 - Math.exp(-dt * (Math.abs(want) < 0.05 || want * this.steer < 0 ? 20 : 12)));
@@ -184,16 +187,18 @@ this.ayuda = !!inp.assist; this.tired = up ? this.tired + dt : Math.max(0, this.
   }
 
   private slide(dt: number, boxes: Box[]) {
-    this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt;
-    for (const off of [0.5, -0.4]) { const cx = this.pos.x + Math.sin(this.h) * off, cz = this.pos.z + Math.cos(this.h) * off; for (const b of boxes) { if (b.y1 < 0.3 || b.y0 > 1.4 || b.y1 < this.pos.y) continue; const hit = circleBox(cx, cz, 0.36, b); if (hit) this.bounce(hit.nx, hit.nz, hit.d, off); } }
+    this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt; const g = Math.abs(this.y) < 0.4 ? 0 : this.y;
+    for (const off of [0.5, -0.4]) { const cx = this.pos.x + Math.sin(this.h) * off, cz = this.pos.z + Math.cos(this.h) * off; for (const b of boxes) { if (b.y1 < 0.3 + g || b.y0 > 1.4 + g || b.y1 < this.pos.y) continue; const hit = circleBox(cx, cz, 0.36, b); if (hit) this.bounce(hit.nx, hit.nz, hit.d, off); } }
+    const w = cerroWall(this.pos.x, this.pos.z); if (w) this.bounce(w.nx, w.nz, w.d, 0.5);
   }
   /** Choque contra algo que se mueve a (ox, oz). Resbala por los lados y solo frena si es de frente. */
   bounce(nx: number, nz: number, d: number, off: number, ox = 0, oz = 0) {
     this.pos.x += nx * d; this.pos.z += nz * d; const vn = (this.vel.x - ox) * nx + (this.vel.y - oz) * nz;
     if (vn < 0) { this.impact = Math.max(this.impact, -vn); this.vel.x -= nx * vn * 1.1; this.vel.y -= nz * vn * 1.1; const side = nx * Math.cos(this.h) - nz * Math.sin(this.h); this.h += side * Math.sign(off) * Math.min(0.09, -vn * 0.022); }
   }
-  private ground(dt: number, groundY: (x: number, z: number) => number) {
-    const base = groundY(this.pos.x, this.pos.z), v = Math.abs(this.speed), ramp = rampY(this.pos.x, this.pos.z);
+  private ground(dt: number, groundY: Ground) {
+    const px = this.pos.x, pz = this.pos.z, base = groundY(px, pz, this.y), sx = Math.sin(this.h) * 0.8, sz = Math.cos(this.h) * 0.8, tilt = !this.air && relief(px, pz) && this.y !== 0.12 ? (groundY(px + sx, pz + sz, this.y) - groundY(px - sx, pz - sz, this.y)) / 1.6 : 0; this.grade += (THREE.MathUtils.clamp(tilt, -0.35, 0.35) - this.grade) * (1 - Math.exp(-dt * 10)); if (Math.abs(this.grade) < 0.002) this.grade = 0;
+    const v = Math.abs(this.speed), ramp = rampY(this.pos.x, this.pos.z);
     if (!this.air && ramp > 0) {
       // Sube por la rampa y despega en la punta
       if (ramp < this.ramp && this.slope > 0 && v > 5.5) { this.hop = this.ramp; this.y = base; this.vy = Math.min(8, 1.4 + v * 0.36); this.ramp = this.slope = 0; }
@@ -211,7 +216,7 @@ this.ayuda = !!inp.assist; this.tired = up ? this.tired + dt : Math.max(0, this.
 
   private sync(dt: number) {
     const v = this.speed, acc = dt ? (v - this.lastV) / dt : 0, k = 1 - Math.exp(-dt * 9), down = this.fall > 0 ? Math.min(1, (2 - this.fall) * 4, this.fall * 2.2) : 0; this.lastV = v;
-    this.root.position.copy(this.pos); this.root.rotation.y = this.h + this.spin;
+    this.root.position.copy(this.pos); this.root.rotation.set(-Math.atan(this.grade), this.h + this.spin, 0, 'YXZ');
     const lean = -this.steer * Math.min(1, Math.abs(v) / 8) * 0.5; this.lean.rotation.z += (lean - this.lean.rotation.z) * k; if (down) this.lean.rotation.z = this.side * 1.35 * down;
     this.pitch += (THREE.MathUtils.clamp(-acc * 0.012, -0.11, 0.09) - this.vy * 0.06 - this.pitch) * k; const tilt = this.pitch - this.wheelie + this.stoppie - this.flip, S = Math.sin(tilt), C = Math.cos(tilt), flip = this.flip > 0.02, pz = flip ? 0 : this.stoppie > 0.03 ? FRONT : REAR, py = flip ? 0.85 : R; this.lean.rotation.x = tilt;
     const lift = flip || this.wheelie + this.stoppie > 0.03 ? 1 : 0; this.lean.position.z = lift * (pz - (py * S + pz * C));
