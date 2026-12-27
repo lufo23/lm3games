@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mats, type MatName } from './materials';
+import { leafBall } from './plants';
+import { TOUCH } from '../device';
 
 /** Caja sólida contra la que chocan el personaje, el auto y la cámara. */
 export interface Box {
@@ -23,6 +25,8 @@ export interface PartOpts {
   solid?: boolean;
   cam?: boolean;
   seg?: number;
+  /** Qué se ve dentro de una vitrina: 0 a 7; sin esto van mezclados. */
+  local?: number;
 }
 
 const _c = new THREE.Color();
@@ -63,7 +67,7 @@ export class Builder {
     _q.setFromEuler(_e.set(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0));
     _m.compose(_v.set(x, y, z), _q, ONE).premultiply(this.top);
     g.applyMatrix4(_m);
-    const mat = o.mat ?? 'matte';
+    const mat = o.mat === 'soft' && TOUCH ? 'matte' : o.mat ?? 'matte';
     if (o.tex) {
       const p = g.attributes.position, uv = g.attributes.uv;
       for (let i = 0; i < count; i++) uv.setXY(i, p.getX(i) / o.tex, p.getZ(i) / o.tex);
@@ -82,6 +86,7 @@ export class Builder {
   box(w: number, h: number, d: number, x: number, y: number, z: number, color: THREE.ColorRepresentation, o: PartOpts = {}) {
     const r = o.r ? Math.min(o.r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001) : 0;
     const g = r > 0 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d);
+    if (o.mat === 'shop') { const uv = g.attributes.uv, off = o.local === undefined ? (Math.floor(Math.abs(x * 3 + z * 5)) % 4) * 3.2 : 1000 * (o.local + 1) + 160, n = Math.max(1, Math.round(Math.max(w, d) / 1.6)) * 1.6; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * n + off); }
     this.add(g, color, x, y + h / 2, z, o);
   }
 
@@ -97,6 +102,8 @@ export class Builder {
       else uv.setXY(k, (uv.getX(k) * Math.max(1, Math.round(sizes[f][0] / cell)) + off + f) / 8, (uv.getY(k) * Math.max(1, Math.round(sizes[f][1] / cell)) + off) / 8);
     }
     this.add(g, color, x, y + h / 2, z, { mat: 'tower', solid });
+    // Losas que sobresalen entre pisos: dan sombra y escala
+    const n = Math.max(1, Math.round(h / cell)), c = new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.3); for (let i = 1; i < n; i++) this.box(w + 0.16, 0.16, d + 0.16, x, y + (i * h) / n - 0.08, z, c);
   }
 
   cyl(rt: number, rb: number, h: number, x: number, y: number, z: number, color: THREE.ColorRepresentation, o: PartOpts = {}) {
@@ -107,6 +114,12 @@ export class Builder {
     const g = new THREE.SphereGeometry(r, o.seg ?? 14, Math.round((o.seg ?? 14) * 0.7));
     if (o.s) g.scale(...o.s);
     this.add(g, color, x, y, z, o);
+  }
+
+  /** Mata de hojas. */
+  bush(r: number, x: number, y: number, z: number, color: THREE.ColorRepresentation, o: PartOpts & { s?: [number, number, number] } = {}) {
+    const c = new THREE.Color(color), g = leafBall(r, '#' + c.clone().multiplyScalar(0.5).getHexString(), '#' + c.clone().lerp(new THREE.Color('#e9ff9a'), 0.22).getHexString(), TOUCH ? 7 : 14, Math.round(x * 13 + z * 7));
+    if (o.s) g.scale(...o.s); this.add(g, color, x, y, z, { ...o, mat: 'leaf' });
   }
 
   /** Superficie plana en el suelo. */
@@ -147,7 +160,7 @@ export class Builder {
       const g = mergeGeometries(list, false)!;
       list.forEach((x) => x.dispose());
       const mesh = new THREE.Mesh(g, mats[name]);
-      const flat = ['grass', 'asphalt', 'tile', 'glow', 'neon', 'glass', 'pool'].includes(name);
+      const flat = ['grass', 'asphalt', 'tile', 'glow', 'neon', 'glass', 'pool', 'shop', 'line'].includes(name);
       mesh.castShadow = shadows && !flat;
       mesh.receiveShadow = shadows && name !== 'glow' && name !== 'neon';
       if (name === 'glass') mesh.renderOrder = 2;

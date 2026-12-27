@@ -121,13 +121,11 @@ export class Peds {
 /** Marcas de llanta y humo al derrapar. */
 export class Skids {
   group = new THREE.Group();
-  private marks: THREE.InstancedMesh; private puffs: THREE.InstancedMesh; private n = 0; private k = 0; private d = 0;
-  private live: { p: THREE.Vector3; t: number; s: number }[] = Array.from({ length: 26 }, () => ({ p: new THREE.Vector3(), t: 0, s: 1 }));
+  private marks: THREE.InstancedMesh; private n = 0; /** Suelta humo en este punto. */ onSmoke?: (x: number, y: number, z: number) => void; private d = 0;
   constructor() {
     const g = new THREE.PlaneGeometry(0.13, 0.6); g.rotateX(-Math.PI / 2);
     this.marks = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: '#15171a', transparent: true, opacity: 0.5, depthWrite: false }), 360); this.marks.count = 0;
-    this.puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: '#f2f2f2', transparent: true, opacity: 0.42, depthWrite: false }), 26);
-    this.marks.frustumCulled = this.puffs.frustumCulled = false; this.group.add(this.marks, this.puffs);
+    this.marks.frustumCulled = false; this.group.add(this.marks);
   }
   update(dt: number, on: boolean, x: number, z: number, h: number, v: number) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
@@ -137,10 +135,9 @@ export class Skids {
       for (const s of [0]) {
         const px = x - Math.sin(h) * 0.65 + Math.cos(h) * s, pz = z - Math.cos(h) * 0.65 - Math.sin(h) * s, y = groundY(px, pz) + 0.035;
         this.marks.setMatrixAt(this.n++ % 360, m.compose(new THREE.Vector3(px, y, pz), q.setFromAxisAngle(up, h), one)); this.marks.count = Math.min(360, this.n); this.marks.instanceMatrix.needsUpdate = true;
-        if (Math.random() < 0.6) { const f = this.live[this.k++ % 26]; f.p.set(px, y + 0.2, pz); f.t = 1; f.s = 0.3 + Math.random() * 0.25; }
+        this.onSmoke?.(px, y + 0.12, pz);
       }
     }
-    this.live.forEach((f, i) => { if (f.t > 0) { f.t -= dt * 1.3; f.p.y += dt * 0.7; } const s = f.t > 0 ? f.s * (1.9 - f.t) * Math.min(1, f.t * 3) : 0; this.puffs.setMatrixAt(i, m.compose(f.p, q.identity(), one.clone().multiplyScalar(s))); }); this.puffs.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -153,11 +150,13 @@ export class Knock {
     const bin = mergeGeometries([part(new THREE.CylinderGeometry(0.3, 0.25, 0.8, 14), '#2f8f74', 0.4), part(new THREE.CylinderGeometry(0.33, 0.33, 0.08, 14), '#1f5f4d', 0.82), part(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 10), '#d8dcd6', 0.87)], false)!;
     const cone = mergeGeometries([part(new THREE.CylinderGeometry(0.03, 0.2, 0.62, 14), '#ff7a2b', 0.34), part(new THREE.CylinderGeometry(0.1, 0.135, 0.14, 14), '#ffffff', 0.36), part(new THREE.BoxGeometry(0.44, 0.04, 0.44), '#ff7a2b', 0.02)], false)!;
     const box = mergeGeometries([part(new THREE.BoxGeometry(0.6, 0.5, 0.5), '#c99a62', 0.25), part(new THREE.BoxGeometry(0.62, 0.02, 0.1), '#e9d3a8', 0.5)], false)!;
-    const add = (g: THREE.BufferGeometry, x: number, z: number, r: number) => { const m = new THREE.Mesh(g, mats.matte); m.castShadow = true; m.position.set(x, groundY(x, z), z); this.group.add(m); this.items.push({ m, p: m.position, v: new THREE.Vector3(), w: new THREE.Vector3(), home: m.position.clone(), live: false, t: 0, r }); };
+    const add = (g: THREE.BufferGeometry, x: number, z: number, r: number) => { const m = new THREE.Mesh(g, mats.soft); m.castShadow = true; m.position.set(x, groundY(x, z), z); this.group.add(m); this.items.push({ m, p: m.position, v: new THREE.Vector3(), w: new THREE.Vector3(), home: m.position.clone(), live: false, t: 0, r }); };
     bins.forEach(([x, z]) => add(bin, x, z, 0.3));
     for (const [x, z] of [[-27.5, 14], [-27.5, 16.2], [-27.5, 18.4], [27.5, -18], [27.5, -16], [27.5, -14], [4, 27.6], [6.4, 27.6], [8.8, 27.6]]) add(cone, x, z, 0.2);
     for (const [x, z] of [[45, -39.4], [45.7, -39.2], [-39.6, 58.5], [-39.5, 59.2], [70, -40]]) add(box, x, z, 0.3);
   }
+  /** Oculta los que están lejos. */
+  show(x: number, z: number, d: number) { for (const i of this.items) i.m.visible = Math.abs(i.p.x - x) < d && Math.abs(i.p.z - z) < d; }
   solids(): { x: number; z: number; r: number }[] { return this.items.filter((i) => !i.live).map((i) => ({ x: i.p.x, z: i.p.z, r: i.r })); }
   reset() { for (const i of this.items) { i.live = false; i.t = 0; i.p.copy(i.home); i.m.rotation.set(0, 0, 0); } }
   hit(x: number, z: number, h: number, vx: number, vz: number): boolean {

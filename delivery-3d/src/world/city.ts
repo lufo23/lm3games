@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { TOUCH } from '../device';
 import { Builder, rng, paint, mergeGeometries, type Box } from './builder';
 import { foliage, signTex } from './materials';
+import { leafBall, plain } from './plants';
+import { aire, frente, tienda, unirLetreros, vereda, type MarcaId, type Panel } from './tiendas';
 import { garden, houseShell, palm, plant, type HouseStyle } from './house';
 import { parkedCar, type CarType } from '../actors/car';
 import { barranco, cerroReal, estacionGamarra, gente, jiron, lados, ovalo, parqueKennedy, torreGris } from './lugares';
@@ -41,13 +43,17 @@ export function buildCity(scene: THREE.Scene): City {
     m.position.set(x, y, z); m.rotation.y = ry; m.updateMatrix(); m.matrixAutoUpdate = false; at.signs.add(m);
   };
 
+  const boards = new Map<THREE.Texture, THREE.MeshBasicMaterial>();
+  const panel: Panel = (tex, w, h, x, y, z, ry) => { let mt = boards.get(tex); if (!mt) boards.set(tex, (mt = new THREE.MeshBasicMaterial({ map: tex, color: '#e8e8e8', alphaTest: 0.5 }))); const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mt); m.position.set(x, y, z); m.rotation.y = ry; m.updateMatrix(); m.matrixAutoUpdate = false; at.signs.add(m); };
+  const local = (b: Builder, id: MarcaId, x: number, z: number, ry: number, w: number, pole = true) => b.at(x, z, ry, () => frente(b, panel, id, w, ry, pole));
+
   // ---------- Suelo, pistas y marcas ----------
   const ovalSigns: Parameters<Sign>[] = [], g = new Builder(), WX = X1 - X0, WZ = Z1 - Z0, MX = (X0 + X1) / 2;
   // El asfalto deja un hueco donde baja la quebrada de Barranco
   const Q = { x0: BAJADA.x - BAJADA.half, x1: BAJADA.x + BAJADA.half, z0: BAJADA.z - BAJADA.w - 0.2, z1: BAJADA.z + BAJADA.w + 0.2 }, plane = (x0: number, x1: number, z0: number, z1: number) => g.floor(x1 - x0, z1 - z0, (x0 + x1) / 2, -0.12, (z0 + z1) / 2, '#5d6168', { mat: 'asphalt', tex: 9 });
   plane(X0, X1, Z0, Q.z0); plane(X0, X1, Q.z1, Z1); plane(X0, Q.x0, Q.z0, Q.z1); plane(Q.x1, X1, Q.z0, Q.z1);
   const dash = (ns: boolean, p: number, c: number) => {
-    const f = (w: number, d: number, o: number, t: number, col: string) => (ns ? g.floor(w, d, o, -0.1, t, col) : g.floor(d, w, t, -0.1, o, col));
+    const f = (w: number, d: number, o: number, t: number, col: string) => (ns ? g.floor(w, d, o, -0.1, t, col, { mat: 'line' }) : g.floor(d, w, t, -0.1, o, col, { mat: 'line' }));
     const o = (t: number) => (ns ? Math.hypot(p - OVALO.x, t - OVALO.z) : Math.hypot(t - OVALO.x, p - OVALO.z)); for (let i = -5; i <= 5; i++) if (o(c + i * 4.6) > OVALO.out) f(0.16, 2.2, p, c + i * 4.6, '#ffd25a');
     for (const s of [-1, 1]) { const t = c + s * (o(c + s * 24.2) < OVALO.out ? 17.4 : 24.2); for (let k = -4; k <= 4; k++) f(0.62, 2.6, p + k * 1.25, t, '#f4f4ef'); }
   };
@@ -111,8 +117,8 @@ export function buildCity(scene: THREE.Scene): City {
       const d = 13, F = d / 2;
       b.box(w, 3.9, d, 0, 0, 0, wall, { solid: true });
       if (floors > 1) b.tower(w - 0.02, (floors - 1) * 3.1, d - 0.02, 0, 3.9, 0, wall, 3.1);
-      const top = 3.9 + (floors - 1) * 3.1; b.box(w + 0.3, 0.35, d + 0.3, 0, top, 0, '#f7f2e6'); b.box(1.6, 1.0, 1.4, w * 0.2, top + 0.3, -2, '#c9ced2'); b.cyl(0.6, 0.6, 1.1, -w * 0.25, top + 0.3, -1, '#8a6f58');
-      const ww = w - 3.4; b.box(ww, 2.2, 0.08, -0.9, 0.55, F + 0.02, '#2b4452', { mat: 'gloss' }); b.box(ww - 0.2, 0.9, 0.09, -0.9, 0.65, F + 0.03, '#ffd9a0', { mat: 'glow' });
+      const top = 3.9 + (floors - 1) * 3.1; b.box(w + 0.3, 0.35, d + 0.3, 0, top, 0, '#f7f2e6'); aire(b, w * 0.2, top + 0.35, -2); b.cyl(0.6, 0.6, 1.1, -w * 0.25, top + 0.3, -1, '#8a6f58');
+      const ww = w - 3.4; b.box(ww, 2.2, 0.08, -0.9, 0.55, F + 0.02, '#ffe9c8', { mat: 'shop' });
       const n = Math.max(2, Math.round(ww / 1.9)); for (let i = 0; i <= n; i++) b.box(0.09, 2.3, 0.14, -0.9 - ww / 2 + (i * ww) / n, 0.5, F + 0.05, '#fffaf0');
       b.box(ww + 0.2, 0.5, 0.2, -0.9, 0, F + 0.05, '#8d7a68'); b.box(1.1, 2.4, 0.1, w / 2 - 1.1, 0, F + 0.03, awn); b.box(0.8, 1.5, 0.12, w / 2 - 1.1, 0.7, F + 0.03, '#a9d3e3', { mat: 'gloss' });
       const m = Math.round(w / 0.7); for (let i = 0; i < m; i++) b.box(w / m, 0.06, 1.5, -w / 2 + (i + 0.5) * (w / m), 2.75, F + 0.68, i % 2 ? '#ffffff' : awn, { rx: 0.42 });
@@ -122,7 +128,7 @@ export function buildCity(scene: THREE.Scene): City {
   };
   const skyscraper = (b: Builder, x: number, z: number, w: number, d: number, h: number, c: string, base: string) => {
     b.box(w + 0.8, 4.4, d + 0.8, x, 0, z, base, { solid: true }); b.box(w + 1.0, 0.4, d + 1.0, x, 4.4, z, '#f3efe6');
-    for (const s of [-1, 1]) { b.box(w - 2, 2.6, 0.1, x, 0.6, z + s * (d / 2 + 0.42), '#ffdca2', { mat: 'glow' }); b.box(0.1, 2.6, d - 2, x + s * (w / 2 + 0.42), 0.6, z, '#ffdca2', { mat: 'glow' }); }
+    for (const s of [-1, 1]) { b.box(w - 2, 2.6, 0.1, x, 0.6, z + s * (d / 2 + 0.42), '#ffe9c8', { mat: 'shop' }); b.box(0.1, 2.6, d - 2, x + s * (w / 2 + 0.42), 0.6, z, '#ffe9c8', { mat: 'shop' }); }
     b.tower(w, h, d, x, 4.8, z, c, 3); b.tower(w * 0.7, h * 0.28, d * 0.7, x, 4.8 + h, z, c, 3); b.box(w * 0.7 + 0.5, 0.6, d * 0.7 + 0.5, x, 4.8 + h * 1.28, z, base); b.cyl(0.05, 0.14, 8, x, 5.4 + h * 1.28, z, '#c9ced2', { seg: 6 });
   };
   /** Fila de edificios a lo largo de la manzana, con el frente a la calle. side: 1 = sur, -1 = norte. */
@@ -155,18 +161,18 @@ export function buildCity(scene: THREE.Scene): City {
     // Barranco: casonas de colores
     '-64,-128': (b) => barranco(b, sign, tree, bench),
     '0,-128': (b, x, z) => { shop(b, x, z + 14.6, 0, 13, 2, '#f4c95d', '#8a2f5a', 'ANTICUCHOS TÍA MECHA', '#17101f', '#ff8a2b', 'Al carbón y sin apuro'); for (const [q, c, f] of [[-14.5, '#6fb7b0', 2], [14.5, '#e86f5c', 1]] as const) b.at(x + q, z + 15, 0, () => casona(b, 15, 11, c, '#ffffff', f)); row(b, x, z, -1, [15, 14, 15], (w, i) => casona(b, w - 0.2, 11, ['#b58cc9', '#f2ede0', '#f0a35e'][i], '#2f5a3a', 2 - (i % 2))); b.floor(44, 15, x, 0.01, z, '#7cc054', { mat: 'grass', tex: 6 }); for (const q of [-15, 0, 15]) tree(x + q, z, 2, 1.3); },
-    '64,-128': (b, x, z) => { barrio(b, x, z, 2); }, '128,-128': (b, x, z) => { barrio(b, x, z, 9); }, '192,-128': (b, x, z) => { barrio(b, x, z, 5); }, '256,-128': (b, x, z) => { barrio(b, x, z, 12); },
+    '64,-128': (b, x, z) => { barrio(b, x, z, 2, () => { tienda(b, panel, 'menos', x - 15, z + 14.6, 0, 14, 2); return 14; }); }, '128,-128': (b, x, z) => { barrio(b, x, z, 9, () => { tienda(b, panel, 'tambor', x - 15, z + 14.6, 0, 14, 2); return 14; }); }, '192,-128': (b, x, z) => { barrio(b, x, z, 5, () => { tienda(b, panel, 'fiebre', x - 15, z + 14.6, 0, 14, 2); return 14; }); }, '256,-128': (b, x, z) => { barrio(b, x, z, 12, () => { tienda(b, panel, 'menos', x - 15, z + 14.6, 0, 14, 2); return 14; }); },
     // Miraflores: casas, parque, departamentos y malecón
     '-64,-64': (b) => {
       yard(b, -64, -64); house(b, -78.5, -73.5, PI, 3); house(b, -58, -73.5, PI, 5); house(b, -79.5, -54.5, 0, 1); for (const [x, z] of [[-68.8, -65], [-49, -65], [-71, -56]]) tree(x, z);
       // La tienda grande del óvalo
-      b.box(23, 13, 15, -54, 0, -51.4, '#eef1f2', { solid: true }); b.box(23.4, 0.5, 15.4, -54, 13, -51.4, '#7a1f6b'); b.box(23.3, 1, 15.3, -54, 4, -51.4, '#7a1f6b'); for (let i = 0; i < 7; i++) b.box(2.7, 3.2, 0.1, -63.6 + i * 3.2, 0.4, -43.85, '#ffdca2', { mat: 'glow' }); for (let i = 0; i < 4; i++) b.box(0.1, 3.2, 2.9, -42.45, 0.4, -56.9 + i * 3.5, '#ffdca2', { mat: 'glow' }); for (let i = 0; i < 6; i++) b.box(0.24, 7.6, 0.24, -42.4, 5.2, -58 + i * 2.6, '#cfd4d8');
+      b.box(23, 13, 15, -54, 0, -51.4, '#eef1f2', { solid: true }); b.box(23.4, 0.5, 15.4, -54, 13, -51.4, '#7a1f6b'); b.box(23.3, 1, 15.3, -54, 4, -51.4, '#7a1f6b'); for (let i = 0; i < 7; i++) b.box(2.7, 3.2, 0.1, -63.6 + i * 3.2, 0.4, -43.85, '#ffe9c8', { mat: 'shop' }); for (let i = 0; i < 4; i++) b.box(0.1, 3.2, 2.9, -42.45, 0.4, -56.9 + i * 3.5, '#ffe9c8', { mat: 'shop' }); for (let i = 0; i < 6; i++) b.box(0.24, 7.6, 0.24, -42.4, 5.2, -58 + i * 2.6, '#cfd4d8');
       sign('LA CUOTA', '#7a1f6b', '#ffffff', 11, 2.6, -54, 9, -43.8, 0, 'Llévatelo en 48 meses'); sign('LA CUOTA', '#7a1f6b', '#ffffff', 9, 2.4, -42.2, 9, -51.4, PI / 2, 'Llévatelo en 48 meses'); b.box(9, 4.6, 0.5, -50, 14.6, -45.4, '#22252a'); for (const x of [-53, -47]) b.box(0.3, 2, 0.3, x, 13, -45.4, '#6d747b'); sign('¿YA TE ENDEUDASTE HOY?', '#ff2e88', '#ffffff', 8.6, 4.2, -50, 16.9, -45.1, 0, 'Hazlo por ti');
     },
     '0,-64': (b) => {
       yard(b, 0, -64); house(b, -9, -73.5, PI, 4); house(b, 13, -73.5, PI, 1); for (const [x, z] of [[0, -64.5], [-19, -65], [19, -65]]) tree(x, z);
       b.at(-13, -51.6, 0, () => torreGris(b, 16, 34, 14)); sign('BANCO DEL INTERÉS', '#5a2a82', '#d6ff3f', 9, 1.3, -13, 5.2, -43.6, 0, 'El interés es todo suyo'); b.box(9.3, 1.5, 0.3, -13, 4.45, -43.9, '#33184c');
-      b.tower(13, 24, 13, 3.4, 3.6, -51, '#c9b8a6', 3); b.box(13.4, 3.8, 13.4, 3.4, 0, -51, '#5a3a34', { solid: true }); b.box(13.6, 0.5, 13.6, 3.4, 27.6, -51, '#c98a5e'); for (let i = 1; i < 8; i++) b.box(13.3, 0.4, 13.3, 3.4, 3.4 + i * 3, -51, '#c98a5e'); b.box(11, 2.4, 0.1, 3.4, 0.4, -44.25, '#ffdca2', { mat: 'glow' }); sign('PAYASO TRISTE BURGER', '#1f5f8a', '#ffb3d4', 9, 1.2, 3.4, 3.4, -44.1, 0, 'Cajita triste'); shop(b, 17, -50.4, 0, 12, 2, '#f1e7d6', '#1f8a4c', 'CAFÉ LA ESPERA', '#1f4a3a', '#ffe7a0', 'Con enchufe');
+      b.tower(13, 24, 13, 3.4, 3.6, -51, '#c9b8a6', 3); b.box(13.4, 3.8, 13.4, 3.4, 0, -51, '#5a3a34', { solid: true }); b.box(13.6, 0.5, 13.6, 3.4, 27.6, -51, '#c98a5e'); for (let i = 1; i < 8; i++) b.box(13.3, 0.4, 13.3, 3.4, 3.4 + i * 3, -51, '#c98a5e'); b.box(11, 2.4, 0.1, 3.4, 0.4, -44.25, '#ffe9c8', { mat: 'shop' }); sign('PAYASO TRISTE BURGER', '#1f5f8a', '#ffb3d4', 9, 1.2, 3.4, 3.4, -44.1, 0, 'Cajita triste'); shop(b, 17, -50.4, 0, 12, 2, '#f1e7d6', '#1f8a4c', 'CAFÉ LA ESPERA', '#1f4a3a', '#ffe7a0', 'Con enchufe');
     },
     '-64,0': (b) => { yard(b, -64, 0); house(b, -54.5, -8.5, PI / 2, 0); house(b, -54.5, 13, PI / 2, 4); house(b, -73.5, -13, -PI / 2, 2); house(b, -73.5, 8.5, -PI / 2, 5); for (const [x, z] of [[-64, 0], [-64, 18], [-64, -18], [-46, 2]]) tree(x, z); },
     '0,0': (b) => { parqueKennedy(b, sign, tree, bench, chicken); kiosk(b, sign); },
@@ -184,30 +190,34 @@ export function buildCity(scene: THREE.Scene): City {
     '0,128': (b, x, z) => { b.floor(46, 46, x, 0.008, z, '#cdb07c', { mat: 'grass', tex: 6 }); b.at(x, z - 3, 0, () => huaca(b)); for (const s of [-1, 1]) for (let i = 0; i < 16; i++) { b.box(0.08, 1, 0.08, x - 22 + i * 2.93, 0, z + s * 22, '#6d4f36'); } for (const s of [-1, 1]) b.box(44, 0.06, 0.06, x, 0.85, z + s * 22, '#6d4f36'); sign('HUACA JULIANITA', '#5a3a20', '#ffe1a8', 7, 1.3, x + 9, 2.2, z + 22.1, 0, 'Más antigua que tu deuda'); b.box(7.2, 0.12, 0.1, x + 9, 1.45, z + 22, '#5a3a20'); for (const q of [6, 12]) b.box(0.16, 1.6, 0.16, x + q, 0, z + 22, '#5a3a20'); },
     // Surquillo: la cuadra de comida
     '64,-64': (b) => {
-    shop(b, 48.5, -48, 0, 13, 2, '#f0d2b0', '#2f8f74', 'CHIFA DRAGÓN GORDO', '#a3161c', '#ffd23f'); shop(b, 62.6, -48, 0, 14, 3, '#e9836a', '#d8433a', 'DOÑA GRASA BURGER', '#ffcf2e', '#7a1d12'); shop(b, 77.8, -48, 0, 15, 2, '#cfe2e6', '#2f7fd1', 'BOTICA ME DUELE TODO', '#ffffff', '#1f8a4c');
+    shop(b, 48.5, -48, 0, 13, 2, '#f0d2b0', '#2f8f74', 'CHIFA DRAGÓN GORDO', '#a3161c', '#ffd23f'); shop(b, 62.6, -48, 0, 14, 3, '#e9836a', '#d8433a', 'DOÑA GRASA BURGER', '#ffcf2e', '#7a1d12'); tienda(b, panel, 'fiebre', 77.8, -48, 0, 15, 2);
     shop(b, 52, -80, Math.PI, 16, 3, '#f2c25e', '#e4573d', 'BODEGA DOÑA LUCHA', '#d8433a', '#ffffff'); shop(b, 73, -80, Math.PI, 18, 4, '#b7cfa4', '#574c74', 'EL POLLO RENEGÓN', '#7a1d12', '#ffd23f', 'Pollos a la brasa');
     b.floor(45, 17, 64, 0.01, -64, '#a9a59c', { mat: 'asphalt', tex: 8 }); for (let i = 0; i < 5; i++) parkedCar(b, 47 + i * 8, -64, i % 2 ? 0.0 : Math.PI, (['sedan', 'van', 'suv', 'hatch', 'sedan'] as CarType[])[i], ['#c9ced2', '#ffffff', '#27424f', '#e9a13b', '#8d2f2f'][i], 0);
     },
     // San Isidro: torres
     '64,0': (b) => {
     skyscraper(b, 52, -11, 15, 15, 34, '#cfe0ff', '#41506b'); skyscraper(b, 75, -10, 17, 17, 48, '#ffe2c4', '#7c5540'); skyscraper(b, 53, 12, 16, 14, 42, '#d9f0ea', '#2f6f6a'); skyscraper(b, 76, 13, 15, 15, 30, '#f0d3da', '#6b4a5a');
+    // Bancos y tiendas al pie de las torres
+    local(b, 'credulos', 52, -18.9, PI, 13); local(b, 'oso', 75, -18.9, PI, 12); local(b, 'centimetro', 53, 19.4, 0, 14); local(b, 'fiebre', 76, 20.9, 0, 12); local(b, 'pata', 43.7, -11, -PI / 2, 11, false);
     for (const [x, z] of [[64, 0], [64, 20], [64, -20], [43, 1], [85, 1]]) tree(x, z, 1);
     },
     '0,64': (b) => {
     skyscraper(b, -11, 53, 16, 16, 38, '#e6dcff', '#4f4676'); skyscraper(b, 11.5, 52, 15, 15, 27, '#fff0cf', '#8a6a34'); skyscraper(b, -11, 76, 15, 15, 29, '#cfeadb', '#2f5f4f'); skyscraper(b, 11.5, 75, 17, 17, 44, '#d3e6f6', '#33506b');
+    // Frente al Parque Kennedy: las marcas caras
+    local(b, 'adivas', -11, 44.6, PI, 14); local(b, 'mike', 11.5, 44.1, PI, 13); local(b, 'falta', -11, 83.9, 0, 14); local(b, 'tambor', 11.5, 83.9, 0, 13); local(b, 'credulos', -19.4, 53, -PI / 2, 12, false);
     for (const [x, z] of [[0, 64], [0, 46], [0, 84], [-20, 64], [20, 64]]) tree(x, z, 1);
     },
     '64,64': (b) => {
     b.floor(9.5, 24, 46.2, 0.012, 64, '#efe4cf', { mat: 'tile', tex: 1.8 }); b.floor(16.5, 9.4, 49.6, 0.012, 46.3, '#6a6e75', { mat: 'asphalt', tex: 7 }); b.floor(5, 6, 39.6, 0.014, 46.2, '#6a6e75', { mat: 'asphalt', tex: 7 });
     for (let i = 0; i < 4; i++) b.floor(5, 0.12, 48, 0.03, 42 + i * 2.85, '#ffffff');
     parkedCar(b, 48.2, 43.4, Math.PI / 2, 'sport', '#d8302a', 0); parkedCar(b, 48.2, 49.1, Math.PI / 2, 'sedan', '#23303a', 0);
-    b.tower(16, 31, 20, 59, 0, 66, '#d9f0ea', 3.1, true); b.box(16.6, 4, 20.6, 59, 0, 66, '#2f6f6a'); b.box(16.4, 0.6, 20.4, 59, 31, 66, '#ffffff');
+    b.tower(16, 31, 20, 59, 0, 66, '#d9f0ea', 3.1, true); b.box(16.6, 4, 20.6, 59, 0, 66, '#8f1622'); local(b, 'fea', 50.7, 66, -PI / 2, 19); b.box(16.4, 0.6, 20.4, 59, 31, 66, '#ffffff');
     b.tower(15, 36, 22, 79, 0, 76, '#e9e2f5', 3.1, true); b.box(15.4, 4, 22.4, 79, 0, 76, '#5a5272'); b.tower(15, 26, 18, 79, 0, 51, '#ffe9d2', 3.1, true); b.box(15.4, 4, 18.4, 79, 0, 51, '#8a5a44');
-    for (const z of [54, 60, 68, 74]) { b.box(1.9, 0.5, 1.9, 44, 0, z, '#ffffff', { r: 0.06, solid: true, cam: false }); b.ball(0.75, 44, 1.0, z, '#4f9a41', { seg: 12 }); }
+    for (const z of [54, 60, 68, 74]) { b.box(1.9, 0.5, 1.9, 44, 0, z, '#ffffff', { r: 0.06, solid: true, cam: false }); b.bush(0.85, 44, 1.05, z, '#4f9a41'); }
     for (const z of [80, 85]) tree(47, z, 1); for (const z of [80, 85]) tree(58, z, 1);
     },
     // Lince: grifo
-    '64,128': (b, x, z) => { b.at(x, z + 9, 0, () => grifo(b, localSign(b, sign, 0))); shop(b, x - 14.5, z - 14.6, PI, 14, 3, '#cfe0c4', '#c4005a', 'HOSTAL EL SUSPIRO', '#c4005a', '#ffffff', 'Por horas o por siglos'); shop(b, x, z - 14.6, PI, 14, 2, '#f7e3b0', '#2f7fd1', 'LAVANDERÍA LA ESPUMA', '#2f7fd1', '#ffffff'); shop(b, x + 14.5, z - 14.6, PI, 14, 4, '#e9b7a6', '#1f8a4c', 'COPIAS E INTERNET', '#ffd23f', '#17101f', 'Se imprimen excusas'); },
+    '64,128': (b, x, z) => { b.at(x, z + 9, 0, () => grifo(b, localSign(b, sign, 0))); shop(b, x - 14.5, z - 14.6, PI, 14, 3, '#cfe0c4', '#c4005a', 'HOSTAL EL SUSPIRO', '#c4005a', '#ffffff', 'Por horas o por siglos'); tienda(b, panel, 'tambor', x, z - 14.6, PI, 14, 2); shop(b, x + 14.5, z - 14.6, PI, 14, 4, '#e9b7a6', '#1f8a4c', 'COPIAS E INTERNET', '#ffd23f', '#17101f', 'Se imprimen excusas'); },
     // Gamarra: galerías
     '128,-64': (b, x, z) => {
       shop(b, x - 14.8, z + 14.6, 0, 14, 3, '#ffd98a', '#ff7a2b', 'JUGUERÍA VITAMÍNICA', '#ff7a2b', '#ffffff', 'Con yapa');
@@ -216,6 +226,7 @@ export function buildCity(scene: THREE.Scene): City {
     },
     '192,-64': (b, x, z) => {
       ([[-1, 1, 5, '#cfeadb', [['EL JEAN PERDIDO', '#2f5fb8', '#ffffff'], ['OFERTA', '#ffd23f', '#d3122a']]], [-1, -1, 7, '#fff0cf', [['CHOMPAS LA ABUELA', '#8a2f5a', '#ffffff'], ['ABRIGAN DE VERDAD', '#17101f', '#d6ff3f']]], [1, 1, 6, '#f3d2dc', [['ZAPATILLAS FLASH', '#17101f', '#35d6ff'], ['TALLA ÚNICA', '#ff2e88', '#ffffff']]], [1, -1, 4, '#e6dcff', [['PIJAMAS ELEGANTES', '#5b1fd0', '#ffffff'], ['PARA SALIR', '#ff7a2b', '#ffffff']]]] as [number, number, number, string, [string, string, string][]][]).forEach(([e, s, f, c, n]) => { gal(b, x + e * 12.7, z + s * 10.4, (-e * PI) / 2, 20.6, 16, f, c, n); sign(n[0][0], n[0][1], n[0][2], 11, 1.3, x + e * 12.7, 5.4, z + s * 20.95, s > 0 ? 0 : PI); });
+      local(b, 'mike', x - 12.7, z + 20.75, 0, 12, false); local(b, 'adivas', x + 12.7, z + 20.75, 0, 12, false); local(b, 'pata', x - 12.7, z - 20.75, PI, 12, false);
       jiron(b, x, z, sign, 5); sign('GALERÍA LA ÑATA', '#d3122a', '#ffd23f', 13, 1.5, x - 20.95, 5.6, z - 10, -PI / 2, 'La original'); sign('BOTONES Y CIERRES', '#1f8a4c', '#ffd23f', 13, 1.5, x - 20.95, 5.6, z + 10, -PI / 2);
     },
     // Centro de Lima: casonas, plaza y catedral
@@ -229,7 +240,7 @@ export function buildCity(scene: THREE.Scene): City {
     },
     // La Victoria, Rímac y San Juan de Lurigancho
     '128,128': (b, x, z) => { estadio2(b, x, z); },
-    '192,128': (b, x, z) => { barrio(b, x, z, 7); }, '256,0': (b, x, z) => { barrio(b, x, z, 3); }, '256,128': (b, x, z) => { cerroReal(b, sign); for (const [i, [ex, ez]] of [[1, -1], [1, 1], [-1, 1]].entries()) b.at(x + ex * 19.4, z + ez * 19.4, ez > 0 ? 0 : PI, () => ladrillo(b, 6.6, 6.6, 2 + (i % 2), PINTA[(i * 3 + 1) % 8], i + 3)); },
+    '192,128': (b, x, z) => { barrio(b, x, z, 7, () => { tienda(b, panel, 'oso', x - 15, z + 14.6, 0, 14, 2); return 14; }); }, '256,0': (b, x, z) => { barrio(b, x, z, 3); }, '256,128': (b, x, z) => { cerroReal(b, sign); for (const [i, [ex, ez]] of [[1, -1], [1, 1], [-1, 1]].entries()) b.at(x + ex * 19.4, z + ez * 19.4, ez > 0 ? 0 : PI, () => ladrillo(b, 6.6, 6.6, 2 + (i % 2), PINTA[(i * 3 + 1) % 8], i + 3)); },
     '256,-64': (b, x, z) => { barrio(b, x, z, 6, () => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#f29bb8', '#d8433a', 'BROASTER EL CERRITO', '#d3122a', '#ffffff', 'Crocante con ají'); return 14; }); },
     '256,64': (b, x, z) => { barrio(b, x, z, 10, () => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#a9cf7a', '#5b1fd0', 'PICARONES DOÑA POCHA', '#5b1fd0', '#ffd23f', 'Miel sin límite'); return 14; }); },
   };
@@ -239,6 +250,7 @@ export function buildCity(scene: THREE.Scene): City {
     plan[cx + ',' + cz](b, cx, cz); if (cx === 0 && cz === 0) for (const q of ovalSigns) sign(...q); const D = district(cx, cz), popular = cx >= 128 || cz === -128 && cx === 64, puestos = D === 'Gamarra' || D === 'La Victoria' || D === 'Rímac';
     for (let i = 0; i < 4; i++) {
       const a = (i * PI) / 2, dx = Math.round(Math.sin(a)), dz = Math.round(Math.cos(a));
+      if (Math.hypot(cx + dx * 25 - OVALO.x, cz + dz * 25 - OVALO.z) > 34 && !(cx === 256 && cz === 128)) b.at(cx, cz, a, () => vereda(b, panel, a, Math.abs(Math.round(cx / 64) * 5 + Math.round(cz / 64) * 3 + i), D, (Math.round(cx / 64) + Math.round(cz / 64) + i + 40) % 5 === 0));
       for (const t of [-14, 14]) {
         const x = cx + dx * 25.2 + dz * t, z = cz + dz * 25.2 + dx * t; if (Math.hypot(x - 39, z - 46) < 5 || (cx === 256 && cz === 128 && i === 3 && t > 0)) continue; lamps.push([x + dx * 1.1, z + dz * 1.1]);
         b.at(x, z, a, () => { b.cyl(0.06, 0.1, 5.2, 0, 0, 0, '#2f4a47', { seg: 8 }); b.cyl(0.16, 0.2, 0.4, 0, 0, 0, '#2f4a47', { seg: 8 }); b.box(0.09, 0.09, 1.3, 0, 5.1, 0.55, '#2f4a47'); b.box(0.3, 0.12, 0.6, 0, 5.02, 1.1, '#2f4a47', { r: 0.04 }); b.box(0.24, 0.05, 0.5, 0, 4.98, 1.1, '#ffe7b0', { mat: 'glow' }); b.block(0.24, 5, 0.24, 0, 0, 0, false); });
@@ -270,7 +282,7 @@ export function buildCity(scene: THREE.Scene): City {
   group.add(cerro(425, 40)); { const b = new Builder(); for (const [x, z, sx, sy, c] of [[60, -380, 150, 58, '#a58c69'], [230, -360, 140, 82, '#9c8361'], [390, -250, 130, 70, '#ab926e'], [420, 260, 130, 62, '#a58c69'], [230, 380, 150, 54, '#9c8361'], [40, 390, 120, 40, '#ab926e']] as const) b.ball(1, x, -8, z, c, { s: [sx, sy, sx * 0.6], seg: 24 }); const h = b.build(false); h.traverse((o) => { if (o instanceof THREE.Mesh) o.material = FAR; }); group.add(h); }
   // Parapentes sobre el malecón
   const flyers = [0, 1, 2].map((i) => { const b = new Builder(), c = ['#ff2e88', '#ffd23f', '#35d6ff'][i]; for (let k = -4; k <= 4; k++) b.box(1.05, 0.16, 2, k, 4.4 - k * k * 0.09, 0, k % 2 ? '#ffffff' : c, { rz: -k * 0.17 }); for (const k of [-3, 3]) b.box(0.03, 4.1, 0.03, k / 2, 0.6, 0, '#22252a', { rz: (-k / 3) * -0.62 }); b.ball(0.35, 0, 0.5, 0, c); b.ball(0.18, 0, 0.98, 0, '#8a5a35'); const m = b.build(false); group.add(m); return m; });
-  plantTrees(cells);
+  plantTrees(cells); unirLetreros(cells.map((c) => c.signs));
 
   // ---------- Semáforos ----------
   const spots: { x: number; z: number; ns: boolean; ry: number }[] = [], poles = new Map<number, Builder>();
@@ -291,7 +303,7 @@ export function buildCity(scene: THREE.Scene): City {
     update(dt, x, z, view) {
       clock += dt; const t = (clock * 15) % 900; train.position.z = t < 450 ? -225 + t : 675 - t; train.visible = Math.hypot(x - TRAIN_X, z - train.position.z) < view + 30;
       flyers.forEach((f, i) => { const a = clock * 0.05 + i * 2.1; f.position.set(-140 + Math.sin(a * 1.7) * 22, 26 + i * 7 + Math.sin(a * 3) * 3, Math.sin(a) * 120); f.rotation.y = Math.cos(a) > 0 ? 0 : PI; });
-      if ((cull -= dt) > 0) return; cull = 0.3; for (const c of cells) { const d = Math.hypot(Math.max(0, Math.abs(c.x - x) - 32), Math.max(0, Math.abs(c.z - z) - 32)); c.group.visible = d < view; c.signs.visible = d < view * 0.5; }
+      if ((cull -= dt) > 0) return; cull = 0.3; for (const c of cells) { const d = Math.hypot(Math.max(0, Math.abs(c.x - x) - 32), Math.max(0, Math.abs(c.z - z) - 32)); c.group.visible = d < view; c.signs.visible = d < view * 0.7; }
     },
   };
 }
@@ -332,21 +344,17 @@ function kiosk(b: Builder, sign: (t: string, bg: string, fg: string, w: number, 
 type Trees = [number, number, number, number][][];
 /** Una malla repetida por especie y por manzana, para poder ocultar las lejanas. */
 function plantTrees(cells: { group: THREE.Group; trees: Trees }[]) {
-  const r = rng(5);
-  const blob = (rad: number, x: number, y: number, z: number, lo: string, hi: string) => {
-    const s = new THREE.IcosahedronGeometry(rad, TOUCH ? 1 : 2), p = s.attributes.position, n = s.attributes.normal, col = new Float32Array(p.count * 3), a = new THREE.Color(lo), b = new THREE.Color(hi), c = new THREE.Color(), v = new THREE.Vector3();
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i); const k = 1 + 0.09 * Math.sin(v.x * 7 / rad + 1) * Math.sin(v.y * 6 / rad) * Math.cos(v.z * 7 / rad);
-      const l = v.length(); n.setXYZ(i, v.x / l, v.y / l, v.z / l); v.multiplyScalar(k); p.setXYZ(i, v.x + x, v.y * 0.88 + y, v.z + z);
-      c.copy(a).lerp(b, THREE.MathUtils.clamp((v.y / rad + 0.75) / 1.6, 0, 1)); c.toArray(col, i * 3);
-    }
-    s.setAttribute('color', new THREE.BufferAttribute(col, 3)); s.setIndex([...Array(p.count).keys()]); return s;
+  const r = rng(5), few = TOUCH ? 0.5 : 1;
+  const blob = (rad: number, x: number, y: number, z: number, lo: string, hi: string) => { const g = leafBall(rad, lo, hi, Math.round(26 * rad * few), Math.round(rad * 90 + y * 31)); g.translate(x, y, z); return g; };
+  const trunk = (h: number, w: number) => {
+    const p: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(w * 0.55, w, h, 8, 3)]; p[0].translate(0, h / 2, 0); const v = p[0].attributes.position; for (let i = 0; i < v.count; i++) { const y = v.getY(i); v.setX(i, v.getX(i) + Math.sin(y * 1.9) * 0.05); if (y < 0.01) { v.setX(i, v.getX(i) * 1.45); v.setZ(i, v.getZ(i) * 1.45); } }
+    for (let i = 0; i < 3; i++) { const g = new THREE.CylinderGeometry(w * 0.2, w * 0.4, 1.1, 5); g.translate(0, 0.55, 0); g.rotateZ(0.75); g.rotateY(i * 2.1); g.translate(0, h * 0.82, 0); p.push(g); }
+    return p.map((g) => { const f = g.toNonIndexed(); f.computeVertexNormals(); return plain(paint(f, '#8a6a4c')); });
   };
-  const trunk = (h: number, w: number) => { const t = new THREE.CylinderGeometry(w * 0.6, w, h, 8); t.translate(0, h / 2, 0); return paint(t, '#7d5a3c'); };
   const kinds = [
-    [trunk(2, 0.2), blob(1.45, 0, 3.1, 0, '#2f7a38', '#86c94f'), blob(1.05, 0.95, 2.75, 0.3, '#2f7a38', '#7cc24a'), blob(1.0, -0.85, 2.8, -0.35, '#2b7235', '#79bf49'), blob(0.95, 0.1, 4.1, 0.1, '#3c8a3e', '#9ad65a')],
-    [trunk(1.9, 0.2), blob(1.25, 0, 2.7, 0, '#256b45', '#63b46a'), blob(1.1, 0, 3.7, 0, '#2a734a', '#6fbf74'), blob(0.8, 0, 4.6, 0, '#2f7d50', '#86cf86')],
-    [trunk(2.1, 0.13), blob(1.05, 0, 2.95, 0, '#c4518a', '#ffb3d4'), blob(0.75, 0.62, 2.65, 0.25, '#b94a80', '#ff9fc8'), blob(0.7, -0.58, 2.75, -0.2, '#b94a80', '#ffa9ce')],
+    [...trunk(2.1, 0.2), blob(1.5, 0, 3.25, 0, '#1f5a2b', '#8fd050'), blob(1.1, 1.0, 2.85, 0.35, '#1f5a2b', '#7cc24a'), blob(1.05, -0.9, 2.9, -0.4, '#1c5528', '#79bf49'), blob(0.95, 0.1, 4.25, 0.1, '#2c7a33', '#a6df62')],
+    [...trunk(1.9, 0.2), blob(1.25, 0, 2.75, 0, '#174f35', '#5cae64'), blob(1.1, 0.1, 3.75, 0, '#1d5a3c', '#6fbf74'), blob(0.8, 0, 4.65, 0, '#24684a', '#8ad68a')],
+    [...trunk(2.2, 0.13), blob(1.1, 0, 3.1, 0, '#d4508f', '#ffd0e4'), blob(0.8, 0.66, 2.8, 0.25, '#cc4a88', '#ffbcd9'), blob(0.75, -0.6, 2.9, -0.2, '#cc4a88', '#ffc4de')],
   ];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const geos = kinds.map((k) => mergeGeometries(k, false)!);
@@ -360,12 +368,12 @@ function plantTrees(cells: { group: THREE.Group; trees: Trees }[]) {
 /** Halos y charcos de luz de los postes, visibles solo de noche. */
 export function lampGlow(lamps: [number, number][]) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!, gr = c.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.36)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, 128, 128);
-  const map = new THREE.CanvasTexture(cv), pool = new THREE.PlaneGeometry(9, 9); pool.rotateX(-Math.PI / 2);
+  const map = new THREE.CanvasTexture(cv), pool = new THREE.PlaneGeometry(17, 17); pool.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({ map, color: '#ffbe6a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false });
   const im = new THREE.InstancedMesh(pool, mat, lamps.length), m = new THREE.Matrix4(); lamps.forEach(([x, z], i) => im.setMatrixAt(i, m.makeTranslation(x, 0.05, z))); im.renderOrder = 1;
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(([x, z]) => [x, 4.95, z]), 3));
   const pm = new THREE.PointsMaterial({ map, color: '#ffd48a', size: 2.6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false });
   const g = new THREE.Group(); g.add(im, new THREE.Points(pg, pm)); g.visible = false;
-  return { group: g, map, set(n: number) { const k = Math.max(0, (n - 0.25) / 0.75); g.visible = k > 0.01; mat.opacity = k * 0.62; pm.opacity = k * 0.9; } };
+  return { group: g, map, set(n: number) { const k = Math.max(0, (n - 0.25) / 0.75); g.visible = k > 0.01; mat.opacity = k * 0.5; pm.opacity = k * 0.9; } };
 }
 

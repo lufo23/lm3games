@@ -11,6 +11,8 @@ export interface Look {
   pants: string;
   shoes: string;
   suit?: boolean;
+  /** Uniforme de tránsito: chaleco fosforescente, guantes blancos y botas. */ police?: boolean;
+  /** Chaleco de repartidor con cintas reflectivas, guantes y mochila al hombro. */ rider?: boolean;
   glasses?: boolean;
 }
 
@@ -95,6 +97,7 @@ function cube(w: number, h: number, d: number, x: number, y: number, z: number, 
   return g;
 }
 
+const BRAND_LINE = '#ff3b30';
 const shade = (c: string, k: number) => '#' + new THREE.Color(c).multiplyScalar(k).getHexString();
 
 function geometry(l: Look) {
@@ -120,6 +123,20 @@ function geometry(l: Look) {
     put(loft([[0, 1.385, 0, 0.1, 0.09], [0, 1.42, 0, 0.082, 0.08]], 14), shade(l.shirt, 0.82), one('spine'));
   }
 
+  if (l.police) {
+    const w = blend('spine', 'hips', 1.0), wide = (r: Ring[], k: number): Ring[] => r.map(([x, y, z, a, b]) => [x, y, z, a + k, b + k]), T: Ring[] = [[0, 0.99, 0, 0.17, 0.126], [0, 1.1, 0.006, 0.176, 0.136], [0, 1.22, 0.004, 0.197, 0.14], [0, 1.31, 0, 0.2, 0.128], [0, 1.365, 0, 0.155, 0.104]];
+    put(loft(wide(T, 0.014), 20), '#d9f22a', w); for (const y of [1.04, 1.13]) put(loft([[0, y, 0.004, 0.196, 0.152], [0, y + 0.034, 0.004, 0.199, 0.154]], 20), '#e6ecee', w);
+    for (const s of [1, -1]) { put(cube(0.034, 0.2, 0.012, s * 0.085, 1.27, 0.15, 0, -0.16), '#e6ecee', one('spine')); put(cube(0.034, 0.22, 0.012, s * 0.085, 1.27, -0.146, 0, 0.12), '#e6ecee', one('spine')); put(cube(0.075, 0.012, 0.09, s * 0.15, 1.385, 0, s * -0.35), '#2c3622', one('spine')); }
+    put(cube(0.01, 0.34, 0.01, 0, 1.16, 0.157), '#3a472d', one('spine')); put(cube(0.045, 0.11, 0.035, -0.13, 1.25, 0.15), '#15161a', one('spine')); put(cube(0.006, 0.07, 0.006, -0.145, 1.34, 0.15), '#15161a', one('spine')); put(cube(0.055, 0.15, 0.085, -0.205, 0.9, 0.0), '#111214', one('hips'));
+  }
+  if (l.rider) {
+    const w = blend('spine', 'hips', 1.0), wide = (r: Ring[], k: number): Ring[] => r.map(([x, y, z, a, b]) => [x, y, z, a + k, b + k]);
+    put(loft(wide([[0, 1.005, 0, 0.168, 0.122], [0, 1.1, 0, 0.17, 0.124], [0, 1.22, 0.004, 0.196, 0.137], [0, 1.31, 0, 0.2, 0.128], [0, 1.365, 0, 0.158, 0.104]], 0.012), 18), shade(l.shirt, 0.62), w);
+    for (const y of [1.06, 1.17]) put(loft(wide([[0, y, 0.002, 0.178, 0.129], [0, y + 0.035, 0.002, 0.182, 0.131]], 0.016), 18), '#e9f0f2', w);
+    for (const s of [1, -1]) { put(cube(0.045, 0.33, 0.018, s * 0.1, 1.22, 0.146, 0, -0.06), '#1d1a22', one('spine')); put(cube(0.05, 0.026, 0.026, s * 0.1, 1.2, 0.152), '#d6ff3f', one('spine')); }
+    put(cube(0.012, 0.34, 0.012, 0, 1.17, 0.152), '#d8dde0', one('spine'));
+  }
+
   for (const s of [1, -1] as const) {
     const arm = s > 0 ? 'armL' : 'armR', fore = s > 0 ? 'foreL' : 'foreR';
     const leg = s > 0 ? 'legL' : 'legR', shin = s > 0 ? 'shinL' : 'shinR', foot = s > 0 ? 'footL' : 'footR';
@@ -129,12 +146,15 @@ function geometry(l: Look) {
     put(loft([[hx, 0.86, 0.004, 0.034, 0.034], [bx * 1.02, 0.96, 0, 0.041, 0.041], [bx, 1.08, 0, 0.046, 0.046], [ax * 1.05, 1.24, 0, 0.052, 0.054], [ax * 0.97, 1.33, 0, 0.056, 0.058]], 10), l.skin, bendArm);
     const cuff = l.suit ? 0.885 : 1.13;
     put(loft([[l.suit ? hx * 0.995 : bx * 0.985, cuff, 0, l.suit ? 0.046 : 0.064, l.suit ? 0.046 : 0.064], [bx * 0.985, Math.max(1.08, cuff + 0.02), 0, l.suit ? 0.055 : 0.064, l.suit ? 0.056 : 0.064], [ax * 1.04, 1.24, 0, 0.066, 0.068], [ax * 0.95, 1.33, 0, 0.064, 0.072], [ax * 0.8, 1.372, 0, 0.034, 0.05]], 12), l.shirt, bendArm);
-    put(ball(0.036, 0.05, 0.043, hx, 0.825, 0.006, 10), l.skin, one(fore));
-    put(ball(0.014, 0.03, 0.016, hx - s * 0.024, 0.835, 0.034, 7), l.skin, one(fore));
+    put(ball(0.036, 0.05, 0.043, hx, 0.825, 0.006, 10), l.rider ? '#22222a' : l.police ? '#f4f4f0' : l.skin, one(fore));
+    put(ball(0.014, 0.03, 0.016, hx - s * 0.024, 0.835, 0.034, 7), l.rider ? '#22222a' : l.police ? '#f4f4f0' : l.skin, one(fore));
+    if (l.rider) { put(loft([[hx, 0.862, 0.004, 0.042, 0.042], [hx * 0.99, 0.9, 0.003, 0.044, 0.044]], 10), '#d6ff3f', one(fore)); put(loft([[bx * 0.985, 1.125, 0, 0.067, 0.067], [bx * 0.985, 1.15, 0, 0.068, 0.068]], 12), '#ffffff', bendArm); }
     // Pierna y zapato
     const lx = 0.095 * s, kx = 0.1 * s;
     const bendLeg = (x: number, y: number): W => (y > 0.7 ? blend('hips', leg, 0.9, 0.07)(x, y) : blend(leg, shin, 0.48, 0.07)(x, y));
     put(loft([[kx, 0.085, 0, 0.056, 0.06], [kx, 0.2, -0.004, 0.06, 0.064], [kx, 0.34, -0.006, 0.066, 0.07], [kx, 0.48, 0.002, 0.067, 0.07], [lx, 0.66, 0, 0.081, 0.085], [lx * 0.95, 0.83, 0, 0.09, 0.1], [lx * 0.9, 0.9, 0, 0.08, 0.1]], 12), l.pants, bendLeg);
+    if (l.rider) { put(ball(0.05, 0.075, 0.03, kx, 0.49, 0.058, 10), shade(l.pants, 0.62), one(shin)); put(loft([[kx, 0.1, 0, 0.066, 0.07], [kx, 0.135, 0, 0.067, 0.071]], 12), shade(l.pants, 1.5), one(shin)); put(cube(0.1, 0.02, 0.05, kx, 0.075, 0.115, 0, 0.5), BRAND_LINE, one(foot)); }
+    if (l.police) put(loft([[kx, 0.06, 0, 0.066, 0.072], [kx, 0.2, -0.004, 0.068, 0.073], [kx, 0.38, -0.004, 0.077, 0.08], [kx, 0.4, -0.004, 0.077, 0.08]], 14), '#111214', one(shin));
     const shoe = ball(0.058, 0.062, 0.128, kx, 0.05, 0.042, 14);
     const p = shoe.attributes.position;
     for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.014) p.setY(i, 0.014);
@@ -143,7 +163,7 @@ function geometry(l: Look) {
     const sole = ball(0.061, 0.03, 0.133, kx, 0.018, 0.042, 14);
     const q = sole.attributes.position;
     for (let i = 0; i < q.count; i++) q.setY(i, THREE.MathUtils.clamp(q.getY(i), 0, 0.028));
-    put(sole, '#ece8df', one(foot));
+    put(sole, l.police ? '#0c0d0f' : '#ece8df', one(foot));
   }
 
   // Cabeza
@@ -205,7 +225,9 @@ function geometry(l: Look) {
   return g;
 }
 
-const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
+const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 });
+// Borde de luz: despega a la gente del fondo
+material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.6); totalEmissiveRadiance += (diffuseColor.rgb * .55 + .05) * rim * (.35 + .65 * saturate(normal.y + .35)); }'); };
 
 const CH = ['hy', 'hx', 'sx', 'sy', 'sz', 'nx', 'ny', 'aLx', 'aLz', 'fLx', 'aRx', 'aRz', 'fRx', 'lLx', 'kLx', 'tLx', 'lRx', 'kRx', 'tRx', 'lz'] as const;
 type Pose = Partial<Record<(typeof CH)[number], number>>;

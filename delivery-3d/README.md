@@ -29,6 +29,14 @@ Simulador cómico de delivery en moto por una ciudad peruana de caricatura. El n
 - Manejo (`src/actors/moto.ts`): arranque y freno más fuertes, se planta antes de retroceder, curvas más cerradas, turbo. "Con ayuda" equilibra el caballito y perdona caídas chuecas; "Libre" no.
 - 13 piruetas en `LIST` de `src/game/tricks.ts`, con multiplicador hasta x10 y rangos.
 
+## Prueba 6: gráficos más realistas
+
+- **Materiales** (`src/world/materials.ts`): asfalto, ladrillo, vitrinas con fondo, pintura de auto y hojas, todo por código. **Efectos** (`src/game/post.ts`, `src/game/fx.ts`): brillo, sombras de contacto, humo, chispas y luces de noche.
+- **Moto y vehículos** (`src/actors/car.ts`, `vehicles.ts`, `moto.ts`): carrocerías curvas, llantas y detalles nuevos.
+- **Tiendas parodia** (`src/world/tiendas.ts`): Menos, Adivas y Mike (nombres de Lufo) y otras. Nombre y logo propios.
+- **Policía** (`src/actors/police.ts`, `character.ts`): uniforme verde olivo, chaleco y quepí, sin escudo oficial.
+- **Celular**: menos caras, sin efectos pesados y vista más corta (`TOUCH`); si va lento, el juego baja la calidad solo. Los letreros se juntan en láminas grandes (`unirLetreros`).
+
 ## Prueba 5: piques en la Costa Verde
 
 - **Piques** (`src/game/piques.ts`, `src/world/costa.ts` y `costaVerde.ts`): se baja desde el malecón (letrero PIQUES). 900 m contra 3 motorizados, con tránsito, derrumbes y rampas. Tres grupos: Novatos (S/ 5), Bravos (S/ 10) y Leyendas (S/ 20). El primero se lleva el pozo de 4, el segundo recupera su apuesta. Cada grupo apuesta hasta que le ganas; vuelve a apostar al día siguiente. Los combos dan turbo y el patrullero barre al último.

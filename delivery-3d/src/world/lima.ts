@@ -25,19 +25,24 @@ export function casona(b: Builder, w: number, d: number, color: string, wood = '
 
 /** Casa de barrio popular: ladrillo a la vista, fachada pintada y fierros esperando el siguiente piso. */
 export function ladrillo(b: Builder, w: number, d: number, floors: number, front: string, seed = 0) {
-  const F = d / 2, h = floors * 2.9, B = '#b8623c'; b.box(w, h, d, 0, 0, 0, B, { solid: true }); b.box(w, h, 0.1, 0, 0, F + 0.03, front); for (let i = 1; i <= floors; i++) b.box(w + 0.06, 0.24, d + 0.06, 0, i * 2.9 - 0.24, 0, '#a7a29a');
+  const F = d / 2, h = floors * 2.9, B = '#b8623c'; b.box(w, h, d, 0, 0, 0, B, { solid: true, mat: 'brick' }); b.box(w, h, 0.1, 0, 0, F + 0.03, front); for (let i = 1; i <= floors; i++) b.box(w + 0.06, 0.24, d + 0.06, 0, i * 2.9 - 0.24, 0, '#a7a29a');
   for (const x of [-w / 2 + 0.16, w / 2 - 0.16]) for (const z of [-F + 0.16, F - 0.12]) { b.box(0.34, h + 1.1, 0.34, x, 0, z, '#a7a29a'); for (const [i, k] of [[-0.09, -0.09], [0.09, 0.09], [-0.09, 0.09], [0.09, -0.09]]) b.box(0.03, 0.9, 0.03, x + i, h + 1.1, z + k, '#7a3f26'); }
   const g = seed % 3 === 0; b.box(g ? 3 : 1.1, 2.3, 0.1, -w * 0.2, 0, F + 0.08, g ? '#8b9299' : ['#2f6f6a', '#8a3b2a', '#27424f'][seed % 3]); if (g) for (let i = 1; i < 7; i++) b.box(3, 0.03, 0.04, -w * 0.2, i * 0.33, F + 0.14, '#6d747b');
   for (let f = 0; f < floors; f++) for (const x of f ? [-w * 0.24, w * 0.24] : [w * 0.27]) { b.box(1.5, 1.2, 0.08, x, f * 2.9 + 1.05, F + 0.08, '#34505e', { mat: 'gloss' }); b.box(1.66, 0.1, 0.16, x, f * 2.9 + 0.95, F + 0.1, '#e9e4da'); for (let k = -2; k <= 2; k++) b.box(0.03, 1.2, 0.03, x + k * 0.3, f * 2.9 + 1.05, F + 0.17, '#ffffff'); }
   // Azotea: tanque, muro a medias y ropa tendida
-  b.cyl(0.62, 0.68, 1.35, w * 0.22, h + 0.35, -d * 0.2, '#1d1f22', { seg: 12 }); b.cyl(0.25, 0.5, 0.2, w * 0.22, h + 1.7, -d * 0.2, '#1d1f22', { seg: 10 }); b.box(1.5, 0.35, 1.5, w * 0.22, h, -d * 0.2, '#a7a29a'); b.box(w * 0.45, 1.3, 0.16, -w * 0.2, h, -F + 0.2, B);
+  b.cyl(0.62, 0.68, 1.35, w * 0.22, h + 0.35, -d * 0.2, '#1d1f22', { seg: 12 }); b.cyl(0.25, 0.5, 0.2, w * 0.22, h + 1.7, -d * 0.2, '#1d1f22', { seg: 10 }); b.box(1.5, 0.35, 1.5, w * 0.22, h, -d * 0.2, '#a7a29a'); b.box(w * 0.45, 1.3, 0.16, -w * 0.2, h, -F + 0.2, B, { mat: 'brick' });
+  // Medidor de luz, bajada de agua, cables, antena y segundo piso volado
+  b.box(0.34, 0.46, 0.14, w * 0.46 - 0.5, 1.25, F + 0.12, '#c9ced2'); b.box(0.2, 0.2, 0.02, w * 0.46 - 0.5, 1.4, F + 0.2, '#34505e', { mat: 'gloss' }); b.cyl(0.05, 0.05, h - 0.2, -w / 2 + 0.55, 0.1, F + 0.14, '#d8d4c8', { seg: 7 }); b.cyl(0.02, 0.02, 1.7, -w * 0.3, h, -1, '#8b9096', { seg: 5 }); for (let i = 0; i < 4; i++) b.box(0.8 - i * 0.12, 0.02, 0.02, -w * 0.3, h + 1.2 + i * 0.14, -1, '#8b9096');
+  if (seed % 2) b.add(new THREE.SphereGeometry(0.42, 12, 6, 0, Math.PI * 2, 0, 0.9), '#d5d8da', w * 0.3, h + 0.9, F - 0.9, { rx: 1.9 });
+  if (floors > 1) { b.box(w - 0.5, 0.16, 0.8, 0, 2.78, F + 0.4, '#a7a29a'); for (let i = 0; i <= Math.round(w / 0.4); i++) b.box(0.03, 0.75, 0.03, -w / 2 + 0.35 + (i * (w - 0.7)) / Math.round(w / 0.4), 2.94, F + 0.76, seed % 2 ? '#1c1c20' : '#ffffff'); b.box(w - 0.5, 0.05, 0.06, 0, 3.68, F + 0.76, seed % 2 ? '#1c1c20' : '#ffffff'); }
+  b.box(w * 0.98, 0.55, 0.03, 0, 0, F + 0.09, '#' + new THREE.Color(front).multiplyScalar(0.55).getHexString());
   b.box(w - 0.5, 0.02, 0.02, 0, h + 1.35, F - 0.5, '#d8d8d8'); ['#ffcf2e', '#2f7fd1', '#ffffff', '#d8433a', '#ff2e88'].forEach((c, i) => { if ((i + seed) % 4) b.box(0.5, 0.65, 0.03, -w / 2 + 1 + (i * (w - 2)) / 5, h + 0.7, F - 0.5, c); });
 }
 
 /** Galería comercial tipo Gamarra: vidrio, banderolas y letreros encimados. */
 export function galeria(b: Builder, w: number, d: number, floors: number, color: string, names: [string, string, string][], put: ReturnType<typeof localSign>) {
   const F = d / 2, h = 3.8 + (floors - 1) * 3.2; b.box(w, 3.8, d, 0, 0, 0, '#5d5a66', { solid: true }); b.tower(w - 0.02, h - 3.8, d - 0.02, 0, 3.8, 0, color, 2.6); b.box(w + 0.2, 0.4, d + 0.2, 0, h, 0, '#ffffff');
-  const n = Math.round(w / 2.8), C = ['#ff2e88', '#ffd23f', '#35d6ff', '#7ae04b', '#ff7a2b', '#8d5bc1']; for (let i = 0; i < n; i++) { const x = -w / 2 + ((i + 0.5) * w) / n; b.box(w / n - 0.25, 2.5, 0.1, x, 0.1, F + 0.04, '#ffe2b0', { mat: 'glow' }); b.box(w / n - 0.2, 0.08, 1.5, x, 2.75, F + 0.7, C[i % 6], { rx: 0.3 }); for (let k = 0; k < 3; k++) b.box(0.34, 0.85, 0.2, x - 0.6 + k * 0.6, 1.3 - (k % 2) * 0.12, F + 0.18, C[(i * 2 + k * 3) % 6], { r: 0.05 }); }
+  const n = Math.round(w / 2.8), C = ['#ff2e88', '#ffd23f', '#35d6ff', '#7ae04b', '#ff7a2b', '#8d5bc1']; for (let i = 0; i < n; i++) { const x = -w / 2 + ((i + 0.5) * w) / n; b.box(w / n - 0.25, 2.5, 0.1, x, 0.1, F + 0.04, '#fff0d8', { mat: 'shop' }); b.box(w / n - 0.2, 0.08, 1.5, x, 2.75, F + 0.7, C[i % 6], { rx: 0.3 }); for (let k = 0; k < 3; k++) b.box(0.34, 0.85, 0.2, x - 0.6 + k * 0.6, 1.3 - (k % 2) * 0.12, F + 0.18, C[(i * 2 + k * 3) % 6], { r: 0.05 }); }
   for (let i = 0; i < 5; i++) b.box(0.9, h * 0.42, 0.06, -w / 2 + 1 + (i * (w - 2)) / 4, h * 0.5 - (i % 2), F + 0.12, C[(i + floors) % 6]);
   names.forEach(([t, bg, fg], i) => put(t, bg, fg, w * (i ? 0.46 : 0.9), i ? 0.95 : 1.2, i ? (i % 2 ? -1 : 1) * w * 0.24 : 0, i ? 5.2 + Math.floor((i - 1) / 2) * 1.5 : 3.5, F + 0.24));
 }

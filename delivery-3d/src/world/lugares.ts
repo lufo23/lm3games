@@ -12,8 +12,11 @@ const ROPA = ['#ff2e88', '#ffd23f', '#35d6ff', '#7ae04b', '#ff7a2b', '#ffffff', 
 /** Persona quieta y barata: para armar gentío sin cargar el celular. */
 export function gente(b: Builder, x: number, z: number, ry: number, i: number) {
   b.at(x, z, ry, () => {
-    const c = ROPA[(i * 5) % 8], s = PIEL[i % 4], h = 0.94 + ((i * 7) % 5) * 0.03; for (const k of [-0.1, 0.1]) b.box(0.15, 0.78 * h, 0.19, k, 0, 0, ['#27424f', '#3b3f8f', '#2b2b30'][i % 3]); b.box(0.42, 0.6 * h, 0.26, 0, 0.76 * h, 0, c, { r: 0.07 });
-    for (const k of [-0.27, 0.27]) b.box(0.11, 0.56, 0.13, k, 0.78 * h, i % 3 ? 0 : 0.08, c, { rx: i % 3 ? 0 : -0.5 }); b.ball(0.15, 0, 1.52 * h, 0, s, { seg: 8 }); b.ball(0.165, 0, 1.57 * h, -0.03, i % 4 === 3 ? '#d8d8d8' : '#1f1612', { seg: 8, s: [1, 0.85, 0.95] });
+    const c = ROPA[(i * 5) % 8], s = PIEL[i % 4], h = 0.94 + ((i * 7) % 5) * 0.03, J = ['#27424f', '#3b3f8f', '#2b2b30'][i % 3], S = 8;
+    for (const k of [-0.095, 0.095]) { b.cyl(0.092, 0.062, 0.8 * h, k, 0.05, k * 0.4, J, { seg: S }); b.ball(0.08, k, 0.05, 0.05 + k * 0.4, i % 2 ? '#f2f2f2' : '#2a1d17', { seg: 7, s: [0.85, 0.7, 1.55] }); }
+    b.cyl(0.21, 0.165, 0.46 * h, 0, 0.8 * h, 0, c, { seg: 10 }); b.ball(0.212, 0, 1.26 * h, 0, c, { seg: 10, s: [1, 0.5, 0.72] }); b.cyl(0.05, 0.06, 0.14, 0, 1.32 * h, 0, s, { seg: 7 });
+    for (const k of [-0.25, 0.25]) { const f = i % 3 ? 0 : -0.6; b.cyl(0.062, 0.055, 0.28, k, 1.0 * h, 0, c, { seg: 7, rx: f, rz: k * 0.5 }); b.cyl(0.042, 0.036, 0.3, k * 1.1, 0.78 * h, f ? 0.16 : 0.02, s, { seg: 7, rx: f * 1.5 }); }
+    b.ball(0.142, 0, 1.55 * h, 0, s, { seg: 10, s: [0.95, 1.12, 1] }); b.ball(0.158, 0, 1.6 * h, -0.025, i % 4 === 3 ? '#d8d8d8' : '#1f1612', { seg: 9, s: [0.98, 0.95, 0.96] }); if (i % 5 === 1) b.cyl(0.16, 0.165, 0.08, 0, 1.68 * h, 0, ROPA[(i + 3) % 8], { seg: 10 });
     if (i % 3 === 0) b.box(0.34, 0.4, 0.2, 0.36, 0.3, 0.05, ROPA[(i * 3 + 2) % 8]); b.block(0.5, 1.7, 0.4, 0, 0, 0, false);
   });
 }
@@ -76,7 +79,7 @@ export function ovalo(b: Builder, sign: Sign) {
 /** Edificio gris de concreto con costillas que se abren al llegar al piso. */
 export function torreGris(b: Builder, w: number, h: number, d: number) {
   const C = '#9a9184'; b.box(w - 1, h, d - 1, 0, 0, 0, '#3a4750', { solid: true, mat: 'gloss' }); b.block(w + 0.6, 4, d + 0.6, 0, 0, 0); for (let y = 5; y < h; y += 3) b.box(w - 0.7, 0.9, d - 0.7, 0, y, 0, '#7f776b');
-  for (let q = 0; q < 4; q++) b.at(0, 0, (q * PI) / 2, () => { const W = q % 2 ? d : w, D = q % 2 ? w : d, n = 6; for (let i = 0; i <= n; i++) { const x = -W / 2 + 0.35 + (i * (W - 0.7)) / n; b.box(0.55, h - 4, 0.9, x, 4, D / 2 - 0.35, C); b.box(0.6, 4.4, 0.7, x, 0, D / 2 + 0.1, C, { rx: -0.2 }); } b.box(W - 1, 2.4, 0.1, 0, 0.3, D / 2 - 0.2, '#ffdca2', { mat: 'glow' }); });
+  for (let q = 0; q < 4; q++) b.at(0, 0, (q * PI) / 2, () => { const W = q % 2 ? d : w, D = q % 2 ? w : d, n = 6; for (let i = 0; i <= n; i++) { const x = -W / 2 + 0.35 + (i * (W - 0.7)) / n; b.box(0.55, h - 4, 0.9, x, 4, D / 2 - 0.35, C); b.box(0.6, 4.4, 0.7, x, 0, D / 2 + 0.1, C, { rx: -0.2 }); } b.box(W - 1, 2.4, 0.1, 0, 0.3, D / 2 - 0.2, '#ffe9c8', { mat: 'shop' }); });
   b.box(w + 0.2, 1.2, d + 0.2, 0, h, 0, C); b.box(w * 0.5, 2.4, d * 0.5, 0, h + 1.2, 0, '#7f776b');
 }
 

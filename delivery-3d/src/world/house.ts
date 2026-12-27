@@ -65,7 +65,7 @@ function doorLeaf(b: Builder, w: number, h: number, x: number, y: number, z: num
 }
 
 function bush(b: Builder, x: number, z: number, s = 1, c = '#4f9a41') {
-  b.ball(0.42 * s, x, 0.3 * s, z, c, { seg: 10 }); b.ball(0.32 * s, x + 0.32 * s, 0.24 * s, z + 0.08, '#5fae4b', { seg: 9 }); b.ball(0.3 * s, x - 0.3 * s, 0.22 * s, z - 0.05, '#44883a', { seg: 9 });
+  b.bush(0.52 * s, x, 0.34 * s, z, c, { s: [1.3, 0.95, 1] });
 }
 const PETALS = ['#ff5d6c', '#ffd23f', '#ff8fc7', '#ffffff', '#b57bff'];
 function flower(b: Builder, x: number, z: number, i: number) {
@@ -200,6 +200,6 @@ export function palm(b: Builder, h = 6) {
 
 export function plant(b: Builder, x: number, z: number, k = 1, y = 0) {
   b.cyl(0.2 * k, 0.15 * k, 0.34 * k, x, y, z, '#d98256');
-  for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.1 + (i % 3) * 0.05; b.ball(0.17 * k, x + Math.cos(a) * r * k * 1.4, y + (0.55 + (i % 4) * 0.17) * k, z + Math.sin(a) * r * k * 1.4, i % 2 ? '#3f8f4a' : '#55a856', { seg: 8, s: [0.7, 1.35, 0.7] }); }
+  b.bush(0.42 * k, x, y + 0.72 * k, z, '#4a9c4c', { s: [1, 1.35, 1] });
 }
 

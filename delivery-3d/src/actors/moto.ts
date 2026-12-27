@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import { mergeGeometries, paint, type Box } from '../world/builder';
 import { canvasTex, mats } from '../world/materials';
-import { circleBox, lightMat } from './car';
+import { circleBox, lightMat, skin } from './car';
 import { cerroWall, rampY, relief, CERRO, enTecho, inCerro, techoY } from '../world/grid';
 import { costaWall } from '../world/costa';
+import { TOUCH } from '../device';
 import { BRAND, drawLogo } from '../brand';
 import { Character, type Look } from './character';
 
@@ -13,9 +14,18 @@ const FRONT = 0.68, REAR = -0.62;
 
 const clean = (g: THREE.BufferGeometry) => { if (g.index) g = g.toNonIndexed(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); g.clearGroups(); return g; };
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: string, rx = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); g.translate(x, y, z); return clean(paint(g, c)); };
-const blob = (rx: number, ry: number, rz: number, x: number, y: number, z: number, c: string, tilt = 0) => { const g = new THREE.SphereGeometry(1, 18, 12); g.scale(rx, ry, rz); if (tilt) g.rotateX(tilt); g.translate(x, y, z); return clean(paint(g, c)); };
-const tube = (pts: [number, number, number][], r: number, c: string) => clean(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 14, r, 8), c));
+const blob = (rx: number, ry: number, rz: number, x: number, y: number, z: number, c: string, tilt = 0) => { const g = new THREE.SphereGeometry(1, TOUCH ? 12 : 18, TOUCH ? 7 : 12); g.scale(rx, ry, rz); if (tilt) g.rotateX(tilt); g.translate(x, y, z); return clean(paint(g, c)); };
+const tube = (pts: [number, number, number][], r: number, c: string) => clean(paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), TOUCH ? 7 : 14, r, TOUCH ? 5 : 8), c));
 const drum = (r: number, w: number, x: number, y: number, z: number, c: string) => { const g = new THREE.CylinderGeometry(r, r, w, 16); g.rotateZ(Math.PI / 2); g.translate(x, y, z); return clean(paint(g, c)); };
+
+/** Volumen curvo a lo largo de la moto: cortes [z, y, medio ancho, alto hacia arriba, alto hacia abajo]. */
+type Cut = [number, number, number, number, number];
+const hull = (cuts: Cut[], c: string, n = 2.6, seg = TOUCH ? 12 : 20) => {
+  const rows = cuts.map(([z, y, w, u, d]) => Array.from({ length: seg + 1 }, (_, i): [number, number, number] => { const a = (i / seg) * Math.PI * 2, C = Math.cos(a), S = Math.sin(a), p = (v: number) => Math.sign(v) * Math.abs(v) ** (2 / n); return [p(C) * w, y + p(S) * (S > 0 ? u : d), z]; }));
+  const cap = (r: [number, number, number][], z: number, y: number) => r.map((): [number, number, number] => [0, y, z]), a = cuts[0], b = cuts[cuts.length - 1];
+  return clean(skin([cap(rows[0], a[0], a[1]), ...rows, cap(rows[0], b[0], b[1])], c, a[0] > b[0]));
+};
+const disc = (r: number, w: number, x: number, y: number, z: number, c: string) => { const g = new THREE.CylinderGeometry(r, r, w, 22); g.rotateZ(Math.PI / 2); g.translate(x, y, z); return clean(paint(g, c)); };
 
 interface Style { main: string; tank: string; trim: string; seat: string; metal: string }
 const STYLE: Style[] = [
@@ -25,8 +35,9 @@ const STYLE: Style[] = [
 ];
 
 function wheel(level: number) {
-  const s = STYLE[level], parts = [clean(paint(new THREE.TorusGeometry(R - 0.06, 0.062, 10, 26), '#1a1b1e')), clean(paint(new THREE.TorusGeometry(R - 0.12, 0.018, 6, 22), level === 2 ? s.trim : s.metal))];
-  const n = level === 2 ? 5 : 9;
+  const s = STYLE[level], parts = [clean(paint(new THREE.TorusGeometry(R - 0.12, 0.018, 6, 22), level === 2 ? s.trim : s.metal))];
+  { const t = new THREE.TorusGeometry(R - 0.052, 0.058, TOUCH ? 6 : 8, 40), p = t.attributes.position; for (let i = 0; i < p.count; i++) { const q = i % 41, d = Math.hypot(p.getX(i), p.getY(i)); if (q % 2 && d > R - 0.03) { p.setX(i, p.getX(i) * 0.975); p.setY(i, p.getY(i) * 0.975); } } t.computeVertexNormals(); parts.push(clean(paint(t, '#141517'))); const k = new THREE.CylinderGeometry(0.115, 0.115, 0.012, 22); k.rotateX(Math.PI / 2); k.translate(0, 0, 0.05); parts.push(clean(paint(k, '#aeb4bb'))); }
+  const n = level === 2 ? 5 : 14;
   for (let i = 0; i < n; i++) { const g = new THREE.BoxGeometry(level === 2 ? 0.045 : 0.012, (R - 0.12) * 2, 0.02); g.rotateZ((i / n) * Math.PI); parts.push(clean(paint(g, s.metal))); }
   const g = mergeGeometries(parts, false)!; g.rotateY(Math.PI / 2); g.deleteAttribute('uv');
   const hub = drum(0.05, 0.13, 0, 0, 0, s.metal); hub.deleteAttribute('uv');
@@ -37,21 +48,33 @@ function body(level: number) {
   const s = STYLE[level], p: THREE.BufferGeometry[] = [], li: THREE.BufferGeometry[] = [];
   // Chasis y motor
   p.push(tube([[0, 0.8, 0.42], [0, 0.5, 0.3], [0, 0.3, 0.05], [0, 0.32, -0.3]], 0.028, '#2a2c31'), tube([[0, 0.78, 0.38], [0, 0.72, 0], [0, 0.68, -0.5]], 0.028, '#2a2c31'));
-  p.push(box(0.2, 0.2, 0.3, 0, 0.36, 0.08, '#4a4d54'), drum(0.1, 0.27, 0, 0.36, -0.02, s.metal), box(0.17, 0.2, 0.17, 0, 0.54, 0.16, '#6a6e76', 0.3));
-  for (let i = 0; i < 4; i++) p.push(box(0.2, 0.014, 0.2, 0, 0.47 + i * 0.045, 0.16, '#33363c', 0.3));
+  // Motor: cárter, cilindro inclinado con aletas, culata, tapas y carburador
+  p.push(hull([[-0.17, 0.36, 0.09, 0.1, 0.09], [-0.08, 0.36, 0.125, 0.13, 0.12], [0.1, 0.35, 0.125, 0.12, 0.12], [0.22, 0.33, 0.09, 0.09, 0.08]], '#5b5f66', 3.4), disc(0.098, 0.3, 0, 0.37, -0.03, s.metal), disc(0.06, 0.32, 0, 0.37, -0.03, '#4a4d54'), disc(0.066, 0.29, 0, 0.35, 0.12, '#7b8087'));
+  p.push(box(0.14, 0.27, 0.13, 0, 0.55, 0.17, '#4a4d54', 0.3)); for (let i = 0; i < 9; i++) p.push(box(0.2, 0.009, 0.19, 0, 0.455 + i * 0.024, 0.14 + i * 0.0072, i % 2 ? '#8a8f96' : '#777c83', 0.3)); p.push(box(0.16, 0.07, 0.16, 0, 0.7, 0.215, '#6a6e76', 0.3), box(0.08, 0.08, 0.1, 0, 0.6, 0.04, '#8d9299'), tube([[0.05, 0.71, 0.22], [0.1, 0.76, 0.12], [0.06, 0.74, -0.02]], 0.006, '#121315'));
   for (const k of [1, -1]) p.push(tube([[k * 0.09, 0.34, -0.1], [k * 0.09, R, REAR]], 0.025, s.metal), tube([[k * 0.11, 0.62, -0.42], [k * 0.11, 0.36, REAR + 0.03]], 0.032, k > 0 ? '#c23b2e' : '#c23b2e'), drum(0.018, 0.34, 0, 0.3, 0, '#2a2c31'));
   // Escape
   p.push(tube([[0.12, 0.45, 0.24], [0.15, 0.24, 0.16], [0.16, 0.24, -0.2], [0.17, 0.34, -0.7]], 0.032, level ? '#b9bec5' : '#7a4a2e'), tube([[0.17, 0.27, -0.28], [0.18, 0.36, -0.82]], 0.052, level ? s.metal : '#8a6a4e'));
-  // Tanque, asiento, tapas y guardabarros
+  // Cadena, estribos, pata, batería y resortes
+  p.push(box(0.02, 0.05, 0.6, -0.12, 0.36, -0.32, '#26272b', 0.05), drum(0.085, 0.02, -0.12, R, REAR, '#8a8d92'), drum(0.05, 0.02, -0.12, 0.37, -0.03, '#8a8d92'), drum(0.02, 0.62, 0, 0.29, 0.1, '#1b1c1f'), tube([[-0.13, 0.28, 0.04], [-0.24, 0.12, -0.1]], 0.014, '#2a2c31'), box(0.05, 0.13, 0.12, -0.13, 0.62, -0.08, '#1d1e22'));
+  for (const k of [1, -1]) { p.push(box(0.09, 0.03, 0.06, k * 0.3, 0.29, 0.1, '#111214')); for (let i = 0; i < 6; i++) { const t = i / 6, g = new THREE.TorusGeometry(0.038, 0.009, 5, 10); g.rotateX(Math.PI / 2); g.translate(k * 0.11, 0.4 + t * 0.2, REAR + 0.05 + t * 0.15); p.push(clean(paint(g, '#d9dde0'))); } }
+  // Tanque, asiento, tapas y cola: volúmenes curvos distintos en cada moto
   if (level === 2) {
-    p.push(blob(0.16, 0.15, 0.3, 0, 0.84, 0.2, s.tank, 0.14), blob(0.165, 0.2, 0.32, 0, 0.6, 0.24, s.main, -0.3), box(0.335, 0.035, 0.34, 0, 0.66, 0.24, s.trim, -0.3), box(0.2, 0.08, 0.42, 0, 0.82, -0.2, s.seat, 0.02), blob(0.12, 0.08, 0.28, 0, 0.88, -0.56, s.main, 0.3), box(0.245, 0.03, 0.3, 0, 0.88, -0.56, s.trim, 0.3));
+    p.push(hull([[0.44, 0.82, 0.07, 0.05, 0.06], [0.36, 0.84, 0.15, 0.1, 0.1], [0.2, 0.86, 0.17, 0.12, 0.13], [0.04, 0.83, 0.13, 0.09, 0.11], [-0.06, 0.8, 0.09, 0.03, 0.08]], s.tank, 2.8));
+    for (const k of [1, -1]) p.push(hull([[0.5, 0.7, 0.02, 0.1, 0.1], [0.4, 0.66, 0.028, 0.17, 0.2], [0.2, 0.58, 0.028, 0.18, 0.2], [0.02, 0.52, 0.018, 0.08, 0.12]], s.main).translate(k * 0.155, 0, 0), hull([[0.47, 0.71, 0.008, 0.02, 0.02], [0.24, 0.66, 0.01, 0.022, 0.03], [0.05, 0.58, 0.008, 0.01, 0.02]], s.trim).translate(k * 0.186, 0, 0));
+    p.push(hull([[0.3, 0.3, 0.1, 0.06, 0.07], [0.12, 0.27, 0.13, 0.06, 0.08], [-0.16, 0.27, 0.11, 0.05, 0.07]], s.main), hull([[0, 0.8, 0.09, 0.03, 0.05], [-0.14, 0.8, 0.13, 0.035, 0.05], [-0.34, 0.83, 0.13, 0.04, 0.06], [-0.4, 0.88, 0.11, 0.04, 0.06], [-0.66, 0.93, 0.08, 0.035, 0.05]], s.seat, 3.2), hull([[-0.2, 0.74, 0.1, 0.05, 0.06], [-0.44, 0.8, 0.12, 0.07, 0.08], [-0.72, 0.88, 0.085, 0.05, 0.05], [-0.92, 0.94, 0.03, 0.02, 0.02]], s.main), box(0.19, 0.012, 0.3, 0, 0.852, -0.62, s.trim, 0.24));
+    for (let i = 0; i < 7; i++) p.push(box(0.2, 0.012, 0.03, 0, 0.43 + i * 0.03, 0.4, '#121315')); // radiador
   } else {
-    p.push(blob(0.145, 0.125, 0.25, 0, 0.8, 0.2, s.tank, 0.08), box(0.295, 0.035, 0.26, 0, 0.8, 0.2, s.trim, 0.08), box(0.23, 0.09, 0.66, 0, 0.8, -0.34, s.seat), blob(0.12, 0.05, 0.34, 0, 0.84, -0.34, s.seat));
-    for (const k of [1, -1]) p.push(blob(0.035, 0.11, 0.17, k * 0.1, 0.6, -0.24, s.main));
-    p.push(tube([[0.12, 0.8, -0.62], [0.12, 0.82, -0.88], [-0.12, 0.82, -0.88], [-0.12, 0.8, -0.62]], 0.014, s.metal));
+    p.push(hull(level ? [[0.44, 0.79, 0.06, 0.05, 0.06], [0.34, 0.81, 0.13, 0.1, 0.11], [0.18, 0.82, 0.155, 0.12, 0.12], [0.02, 0.8, 0.125, 0.08, 0.09], [-0.08, 0.78, 0.08, 0.03, 0.06]] : [[0.44, 0.78, 0.05, 0.04, 0.05], [0.36, 0.79, 0.11, 0.09, 0.09], [0.2, 0.8, 0.14, 0.115, 0.1], [0.02, 0.78, 0.11, 0.07, 0.08], [-0.08, 0.76, 0.06, 0.03, 0.05]], s.tank));
+    for (const k of [1, -1]) p.push(hull([[0.36, 0.8, 0.008, 0.02, 0.02], [0.18, 0.81, 0.01, 0.028, 0.028], [0.02, 0.79, 0.008, 0.012, 0.012]], s.trim).translate(k * (level ? 0.15 : 0.134), 0, 0), hull([[-0.06, 0.6, 0.02, 0.06, 0.06], [-0.2, 0.6, 0.035, 0.12, 0.11], [-0.38, 0.62, 0.02, 0.07, 0.05]], s.main).translate(k * 0.1, 0, 0));
+    if (level) for (const k of [1, -1]) p.push(hull([[0.48, 0.74, 0.015, 0.05, 0.05], [0.36, 0.7, 0.025, 0.1, 0.13], [0.16, 0.66, 0.02, 0.08, 0.1]], s.main).translate(k * 0.15, 0, 0));
+    p.push(hull([[-0.02, 0.8, 0.08, 0.03, 0.05], [-0.14, 0.8, 0.12, 0.045, 0.06], [-0.4, 0.82, 0.13, 0.055, 0.06], [-0.6, 0.84, 0.12, 0.05, 0.05], [-0.7, 0.84, 0.08, 0.03, 0.03]], s.seat, 3.2));
+    p.push(tube([[0.12, 0.8, -0.62], [0.12, 0.82, -0.88], [-0.12, 0.82, -0.88], [-0.12, 0.8, -0.62]], 0.014, s.metal), box(0.26, 0.012, 0.03, 0, 0.83, -0.72, s.metal), box(0.26, 0.012, 0.03, 0, 0.83, -0.8, s.metal));
+    if (level) p.push(hull([[-0.3, 0.74, 0.1, 0.04, 0.05], [-0.6, 0.78, 0.09, 0.05, 0.05], [-0.86, 0.8, 0.05, 0.03, 0.03]], s.main));
   }
-  const arc = new THREE.TorusGeometry(R + 0.045, 0.055, 6, 14, 2.1); arc.scale(1, 1, 1.25); arc.rotateY(-Math.PI / 2); arc.rotateX(level ? -0.2 : -0.35); arc.translate(0, R, REAR); p.push(clean(paint(arc, level ? s.main : '#c9b27a')));
-  p.push(box(0.17, 0.12, 0.015, 0, 0.56, -0.98, '#f4f2e6', 0.2), box(0.03, 0.2, 0.1, 0, 0.64, -0.93, '#2a2c31', 0.3));
+  // Guardabarro como lámina fina sobre la llanta
+  const fender = (z: number, from: number, to: number, c: string) => clean(skin(Array.from({ length: 15 }, (_, i) => { const a = from + ((to - from) * i) / 14; return Array.from({ length: 9 }, (_, j): [number, number, number] => { const q = (j / 8 - 0.5) * 2, r = R + 0.06 - q * q * 0.045; return [q * 0.085, R + Math.sin(a) * r, z + Math.cos(a) * r]; }); }), c, true));
+  p.push(fender(REAR, level === 2 ? 2.5 : 3.3, level ? 1.3 : 0.9, level ? s.main : '#c9b27a'), fender(REAR, level === 2 ? 2.5 : 3.3, level ? 1.3 : 0.9, '#1b1c1f').scale(0.98, 1, 1).translate(0, -0.006, 0));
+  p.push(box(0.19, 0.13, 0.012, 0, 0.56, -0.98, '#f7f6ee', 0.2), ...[0, 1, 2, 4, 5].map((i) => box(0.017, 0.045, 0.004, -0.062 + i * 0.025, 0.555, -0.988, '#15161a', 0.2)), box(0.03, 0.2, 0.1, 0, 0.64, -0.93, '#2a2c31', 0.3));
   li.push(box(0.15, 0.07, 0.05, 0, 0.75, -0.91, '#ff2030'));
   for (const k of [1, -1]) li.push(box(0.05, 0.045, 0.045, k * 0.13, 0.72, -0.88, '#ff9d2e'));
   if (!level) {
@@ -69,9 +92,12 @@ function steering(level: number) {
     if (level || k > 0) p.push(tube([[k * 0.22, 1.02, 0.35], [k * 0.27, 1.16, 0.37]], 0.008, '#2a2c31'), blob(0.065, 0.045, 0.012, k * 0.28, 1.19, 0.37, '#9fc3d6'));
     li.push(box(0.05, 0.045, 0.045, k * 0.15, 0.86, 0.5, '#ff9d2e'));
   }
-  const f = new THREE.TorusGeometry(R + 0.04, 0.05, 6, 12, 1.7); f.scale(1, 1, 1.2); f.rotateY(-Math.PI / 2); f.rotateX(0.55); f.translate(0, R, FRONT); p.push(clean(paint(f, level ? s.main : '#6d8a94')));
-  if (level === 2) { p.push(blob(0.16, 0.17, 0.15, 0, 0.92, 0.48, s.main, -0.4), box(0.2, 0.2, 0.015, 0, 1.1, 0.46, '#2c3a48', -0.6)); li.push(box(0.11, 0.05, 0.04, 0.075, 0.9, 0.615, '#fffbe0'), box(0.11, 0.05, 0.04, -0.075, 0.9, 0.615, '#fffbe0')); }
-  else { p.push(blob(0.1, 0.1, 0.09, 0, 0.9, 0.5, s.main)); li.push(blob(0.082, 0.082, 0.05, 0, 0.9, 0.555, '#fff6c8')); }
+  const f = clean(skin(Array.from({ length: 13 }, (_, i) => { const a = 0.35 + (i / 12) * 1.75; return Array.from({ length: 9 }, (_, j): [number, number, number] => { const q = (j / 8 - 0.5) * 2, r = R + 0.045 - q * q * 0.05; return [q * 0.078, R + Math.sin(a) * r, FRONT + Math.cos(a) * r]; }); }), level ? s.main : '#6d8a94', false)); p.push(f);
+  // Freno, botellas, tablero, palancas y cables
+  p.push(box(0.05, 0.1, 0.07, 0.1, R + 0.06, FRONT - 0.1, '#1b1c1f', -0.4)); for (const k of [1, -1]) { p.push(tube([[k * 0.09, 0.52, 0.62], [k * 0.09, R - 0.02, FRONT]], 0.034, level ? '#2a2c31' : '#7d7466'), tube([[k * 0.24, 1.01, 0.36], [k * 0.36, 0.985, 0.35]], 0.007, '#c9ced4'), box(0.05, 0.045, 0.06, k * 0.24, 1.015, 0.33, '#121315')); p.push(tube([[k * 0.2, 1.02, 0.37], [k * 0.14, 0.98, 0.52], [k * 0.05, 0.8, 0.46]], 0.006, '#121315')); }
+  for (const k of level === 2 ? [0] : [1, -1]) { const g = new THREE.CylinderGeometry(level === 2 ? 0.075 : 0.042, 0.04, 0.05, 18); g.rotateX(0.7); g.translate(k * 0.052, 1.04, 0.45); p.push(clean(paint(g, '#121315'))); const d = new THREE.CylinderGeometry(level === 2 ? 0.066 : 0.034, 0.034, 0.004, 18); d.rotateX(0.7); d.translate(k * 0.052, 1.06, 0.433); p.push(clean(paint(d, level === 2 ? '#7fd6ff' : '#f4f2e6'))); }
+  if (level === 2) { p.push(hull([[0.4, 0.93, 0.13, 0.1, 0.12], [0.52, 0.91, 0.14, 0.1, 0.12], [0.63, 0.87, 0.1, 0.06, 0.08], [0.7, 0.84, 0.03, 0.02, 0.03]], s.main), clean(skin(Array.from({ length: 7 }, (_, i) => Array.from({ length: 9 }, (_, j): [number, number, number] => { const v = i / 6, q = (j / 8 - 0.5) * 2; return [q * (0.12 - v * 0.03), 0.98 + v * 0.2, 0.58 - v * 0.14 - q * q * 0.08]; })), '#14212c', false))); li.push(blob(0.05, 0.024, 0.03, 0.065, 0.875, 0.635, '#fffbe0'), blob(0.05, 0.024, 0.03, -0.065, 0.875, 0.635, '#fffbe0')); }
+  else { const h = hull([[0.42, 0.9, 0.05, 0.05, 0.05], [0.47, 0.9, 0.09, 0.09, 0.09], [0.55, 0.9, 0.1, 0.1, 0.1]], level ? s.main : s.tank, 2), r = new THREE.TorusGeometry(0.097, 0.009, 8, 24); r.translate(0, 0.9, 0.553); p.push(h, clean(paint(r, '#c9ced4'))); li.push(blob(0.09, 0.09, 0.035, 0, 0.9, 0.55, '#fff6c8')); if (level) p.push(clean(skin(Array.from({ length: 6 }, (_, i) => Array.from({ length: 7 }, (_, j): [number, number, number] => { const v = i / 5, q = (j / 6 - 0.5) * 2; return [q * (0.11 - v * 0.03), 1 + v * 0.13, 0.53 - v * 0.07 - q * q * 0.05]; })), '#14212c', false))); }
   return { solid: mergeGeometries(p, false)!, lights: mergeGeometries(li, false)! };
 }
 
@@ -83,14 +109,14 @@ function bagMesh(level: number) {
   const p = [box(w, h, d, 0, 0, 0, c), box(w + 0.02, 0.05, d + 0.02, 0, h / 2 - 0.06, 0, level ? BRAND.edge : '#5d4a55')];
   if (!level) p.push(box(w + 0.012, 0.055, d * 0.5, 0, -0.18, -d * 0.26, '#c7ccd1'), box(0.045, h * 0.8, 0.012, -w * 0.45, 0, -d / 2 - 0.006, '#c7ccd1'), box(0.13, 0.1, 0.014, w * 0.34, h * 0.24, -d / 2 - 0.004, '#c99a62'), box(w * 0.9, 0.02, d * 0.9, 0.02, h / 2 + 0.02, 0.01, BRAND.worn, 0.1));
   if (level === 2) p.push(box(w + 0.015, 0.03, d + 0.015, 0, -h / 2 + 0.07, 0, '#f4f4f4'));
-  const m = new THREE.Mesh(mergeGeometries(p, false)!, mats.matte); m.castShadow = true; g.add(m);
+  const m = new THREE.Mesh(mergeGeometries(p, false)!, mats.soft); m.castShadow = true; g.add(m);
   const l = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.9, h * 0.76), logoMat); l.position.set(0, -0.03, -d / 2 - (level ? 0.004 : 0.002)); l.rotation.y = Math.PI; g.add(l);
   if (level === 2) { const n = new THREE.Mesh(mergeGeometries([box(w * 0.94, 0.025, 0.01, 0, h * 0.4, -d / 2 - 0.012, '#d6ff3f'), box(w * 0.94, 0.025, 0.01, 0, -h * 0.44, -d / 2 - 0.012, '#d6ff3f')], false)!, mats.neon); g.add(n); }
   g.position.set(0, 0.3, -0.15 - d / 2); if (!level) g.rotation.z = 0.06;
   return g;
 }
 
-export const HERO: Look = { body: 'm', skin: '#c98f63', hair: '#1f1612', hairStyle: 0, shirt: BRAND.main, pants: '#33415e', shoes: '#f2f2f2' };
+export const HERO: Look = { body: 'm', skin: '#c98f63', hair: '#1f1612', hairStyle: 0, shirt: BRAND.main, pants: '#33415e', shoes: '#f2f2f2', rider: true };
 
 export interface MotoStats { max: number; acc: number; stop: number }
 export interface RideInput { gas: number; steer: number; drift: boolean; trick?: boolean; /** Ayuda: el caballito se equilibra solo y perdona caídas chuecas. */ assist?: boolean }
@@ -121,7 +147,7 @@ export class Moto {
     this.root.add(this.lean); this.lean.add(this.front, this.wr, this.rider.root);
     this.rider.mode = 'ride';
     // Casco abierto
-    const hp = [clean(paint(new THREE.SphereGeometry(0.2, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), '#d6ff3f')), box(0.24, 0.018, 0.1, 0, 0.012, 0.19, '#2a0a3a', 0.2), box(0.07, 0.02, 0.3, 0, 0.196, -0.01, BRAND.main)];
+    const hp = [clean(paint(new THREE.SphereGeometry(0.2, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), '#d6ff3f')), box(0.24, 0.018, 0.1, 0, 0.012, 0.19, '#2a0a3a', 0.2), box(0.07, 0.02, 0.3, 0, 0.196, -0.01, BRAND.main), clean(paint(new THREE.TorusGeometry(0.2, 0.012, 6, 26).rotateX(Math.PI / 2), '#17101f')), clean(paint(new THREE.SphereGeometry(0.212, 20, 8, Math.PI * 0.15, Math.PI * 0.7, Math.PI * 0.27, Math.PI * 0.16), '#1a2030')), box(0.02, 0.16, 0.012, 0.187, -0.07, 0.03, '#17101f'), box(0.02, 0.16, 0.012, -0.187, -0.07, 0.03, '#17101f'), box(0.09, 0.05, 0.02, 0, 0.07, -0.196, '#ffffff', 0.35)];
     const hel = new THREE.Mesh(mergeGeometries(hp, false)!, mats.gloss); hel.position.set(0, 0.245, -0.012); hel.scale.set(1, 1.05, 1.06); hel.castShadow = true; this.rider.bones.head.add(hel);
     this.bite = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), new THREE.MeshStandardMaterial({ color: '#e8a53a', roughness: 0.6 })); this.bite.position.set(-0.015, -0.29, 0.03); this.bite.visible = false; this.rider.bones.foreR.add(this.bite);
     this.dress(0, 0);

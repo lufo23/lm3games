@@ -1,19 +1,26 @@
 // Patrulleros: vigilan un cruce, ven si te pasas la roja y te persiguen por la pista.
 import * as THREE from 'three';
 import { mergeGeometries, paint, rng } from '../world/builder';
-import { mats } from '../world/materials';
+import { canvasTex, mats } from '../world/materials';
 import { groundY, hasSignal, onRoad, route, RX, RZ, TRAIN_X } from '../world/grid';
 import { carGeometry, lightMat, wheelGeometry } from './car';
 import { Character, SKINS } from './character';
 
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** Rótulo POLICÍA. Sin escudo: es una policía inventada. */
+const rotulo = (bg: string, fg: string) => { const t = canvasTex(256, 64, (c) => { c.fillStyle = bg; c.fillRect(0, 0, 256, 64); c.fillStyle = fg; c.textAlign = 'center'; c.font = '900 46px Arial'; c.fillText('POLICÍA', 128, 49, 240); }, false); return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }); };
+const negro = rotulo('#1d3b2c', '#ffffff'), verde = rotulo('#f4f6f5', '#1f6a3f');
+const V = '#4b5a3a', V2 = '#3a472d';
+
+/** Uniforme de tránsito limeño: verde olivo, chaleco fosforescente, guantes blancos, kepí y botas altas. */
 export function officer(seed: number) {
-  const r = rng(seed), c = new Character({ body: r() < 0.3 ? 'f' : 'm', skin: SKINS[Math.floor(r() * 3)], hair: '#1f1612', hairStyle: 0, shirt: '#3f7a5a', pants: '#24483a', shoes: '#17191c', glasses: r() < 0.6 }, 1.04);
-  const g = (o: THREE.BufferGeometry, k: string) => paint(o.index ? o.toNonIndexed() : o, k), top = new THREE.CylinderGeometry(0.2, 0.165, 0.1, 18), brim = new THREE.CylinderGeometry(0.17, 0.17, 0.018, 18), tag = new THREE.BoxGeometry(0.06, 0.05, 0.02);
-  top.translate(0, 0.05, 0); brim.scale(1, 1, 1.1); brim.translate(0, 0, 0.075); tag.translate(0, 0.05, 0.175);
-  const cap = new THREE.Mesh(mergeGeometries([g(top, '#24483a'), g(brim, '#15181a'), g(tag, '#ffd23f')], false)!, mats.matte); cap.position.set(0, 0.29, -0.01); c.bones.head.add(cap);
-  const belly = new THREE.Mesh(g(new THREE.SphereGeometry(0.17, 16, 12), '#3f7a5a'), mats.matte); belly.position.set(0, 0.12, 0.06); belly.castShadow = true; c.bones.spine.add(belly);
+  const r = rng(seed), c = new Character({ body: r() < 0.4 ? 'f' : 'm', skin: SKINS[1 + Math.floor(r() * 3)], hair: '#17110e', hairStyle: 0, shirt: V, pants: V, shoes: '#111214', glasses: r() < 0.5, police: true }, 1.04);
+  const g = (o: THREE.BufferGeometry, k: string) => paint(o.index ? o.toNonIndexed() : o, k), cyl = (a: number, b: number, h: number, y: number, k: string, z = 0) => { const q = new THREE.CylinderGeometry(a, b, h, 24); q.scale(1, 1, 1.08); q.translate(0, y, z); return g(q, k); };
+  // Kepí: copa ancha inclinada, cinta negra, visera y estrella dorada
+  const top = new THREE.CylinderGeometry(0.215, 0.165, 0.075, 24); top.rotateX(-0.12); top.scale(1, 1, 1.08); top.translate(0, 0.1, 0); const lid = new THREE.SphereGeometry(0.213, 24, 6, 0, Math.PI * 2, 0, Math.PI / 2); lid.scale(1, 0.12, 1.08); lid.rotateX(-0.12); lid.translate(0, 0.135, 0); const brim = new THREE.CylinderGeometry(0.158, 0.17, 0.012, 24, 1, false, -1.25, 2.5); brim.scale(1, 1, 1.15); brim.rotateX(0.22); brim.translate(0, 0.005, 0.06); const star = new THREE.CylinderGeometry(0.03, 0.03, 0.012, 5); star.rotateX(Math.PI / 2 - 0.15); star.translate(0, 0.09, 0.2);
+  const cap = new THREE.Mesh(mergeGeometries([g(top, V2), g(lid, V), cyl(0.163, 0.163, 0.05, 0.035, '#111214'), g(brim, '#0c0d0f'), g(star, '#e2b43a')], false)!, mats.soft); cap.position.set(0, 0.275, -0.01); cap.castShadow = true; c.bones.head.add(cap);
+  for (const [z, ry, y] of [[-0.166, Math.PI, 0.2], [0.166, 0, 0.27]] as const) { const m = new THREE.Mesh(new THREE.PlaneGeometry(ry ? 0.24 : 0.13, ry ? 0.06 : 0.034), negro); m.position.set(ry ? 0 : 0.075, y, z); m.rotation.y = ry; m.rotation.x = ry ? 0.05 : -0.06; c.bones.spine.add(m); }
   return c;
 }
 
@@ -28,6 +35,7 @@ export class Police {
     for (let i = 0; i < n; i++) {
       const m = new THREE.Group(); for (const [geo, mat] of [[g.paint, mats.gloss], [g.dark, mats.gloss], [g.lights, lightMat]] as const) { const me = new THREE.Mesh(geo, mat); me.castShadow = mat !== lightMat; m.add(me); }
       for (const z of [g.spec.axF, g.spec.axR]) for (const s of [1, -1]) { const w = new THREE.Mesh(wg, mats.gloss); w.position.set(s * (g.spec.W / 2 - 0.1), g.spec.wheel, z); m.add(w); }
+      for (const k of [1, -1]) { const t = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.24), verde); t.position.set(k * (g.spec.W / 2 + 0.012), 0.55, 0.05); t.rotation.y = (k * Math.PI) / 2; m.add(t); }
       const siren = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), new THREE.MeshBasicMaterial({ color: '#ff2b2b', transparent: true, opacity: 0.55, toneMapped: false })); siren.position.set(0, 1.55, -0.35); siren.visible = false; m.add(siren);
       const man = officer(i * 31 + 5); this.group.add(m, man.root);
       this.units.push({ x: 0, z: 0, h: 0, v: 0, home: [0, 0, 0], cross: [0, 0], mesh: m, siren, man, mode: 'gone', seen: 0 }); m.visible = man.root.visible = false;
