@@ -45,13 +45,14 @@ export class Hud {
 
   constructor() {
     this.map.width = this.map.height = 352; this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = this.raceEl.hidden = true; this.prompt.onclick = () => this.onPrompt?.();
-    if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> muerde el pedido: turbo &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> brinco y piruetas &nbsp; <kbd>Q</kbd> derrapa<br> <kbd>Esc</kbd> pausa';
+    if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> muerde el pedido: turbo &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> brinco y piruetas &nbsp; <kbd>Q</kbd> derrapa<br> <kbd>Esc</kbd> celular';
   }
   private text(e: Element, key: string, v: string) { if (this.last[key] !== v) { this.last[key] = v; e.textContent = v; } }
   private width(e: HTMLElement, key: string, v: number) { const s = Math.round(v) + '%'; if (this.last[key] !== s) { this.last[key] = s; e.style.width = s; } }
 
   visible(on: boolean) { for (const e of [this.goal, this.money, this.map, this.help, this.meters, this.speed]) e.hidden = !on; if (!on) { this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = this.raceEl.hidden = true; this.zoneEl?.remove(); } }
-  setGoal(a: string, b: string, k: number | null) { this.text(this.goal.children[0], 'g', a); this.text(this.goal.children[1], 'g2', b); const br = this.goal.children[2] as HTMLElement; br.hidden = k === null; if (k !== null) { this.width(br.firstElementChild as HTMLElement, 'gb', k * 100); br.classList.toggle('low', k < 0.25); } }
+  /** El destino se muestra unos segundos cuando cambia; después quedan las flechas y el mapa. */
+  setGoal(a: string, b: string, k: number | null) { if (this.goalNow !== a + b) { this.goalNow = a + b; this.goalT = a ? 3.6 : 0; } this.text(this.goal.children[0], 'g', a); this.text(this.goal.children[1], 'g2', b); const br = this.goal.children[2] as HTMLElement; br.hidden = k === null; if (k !== null) { this.width(br.firstElementChild as HTMLElement, 'gb', k * 100); br.classList.toggle('low', k < 0.25); } }
   setMoney(cash: number, stars: number, day: number, hour: number, dt: number) {
     const d = cash - this.shown; this.shown = Math.abs(d) < 0.04 ? cash : this.shown + d * Math.min(1, dt * 7);
     this.text(this.money.children[0], 'm', 'S/ ' + this.shown.toFixed(2)); this.text(this.money.querySelector('b')!, 's', stars.toFixed(1)); this.width(this.money.querySelector('i')!, 'sw', stars * 20); this.text(this.money.children[2], 'd', `Día ${day}, ${clock(hour)}`);
@@ -60,7 +61,7 @@ export class Hud {
   setSpeed(v: number) { this.text(this.speed.children[0], 'v', String(Math.round(v))); }
   /** Reloj y estrellas del pedido: lo más visible de la pantalla. */
   setClock(o: { left: number; stars: number; got: boolean; far: number } | null, lost: number, lives: number) {
-    const c = this.clock; c.hidden = !o; if (!o) return; const s = Math.ceil(o.left); this.text(c.children[0], 'k0', `${o.got ? 'Entrega' : 'Recoge'}, a ${o.far} m`); this.text(c.children[1], 'k1', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    const c = this.clock; c.hidden = !o; if (!o) return; const s = Math.ceil(o.left); this.text(c.children[0], 'k0', `${o.got ? 'Entrega' : 'Recoge'} a ${o.far} m`); this.text(c.children[1], 'k1', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
     const st = c.children[2] as HTMLElement; st.hidden = !o.got; if (this.last.k2 !== String(o.stars)) { this.last.k2 = String(o.stars); [...st.children].forEach((e, i) => e.classList.toggle('off', i >= o.stars)); }
     this.text(c.children[3], 'k3', lost ? `Perdidos: ${lost} de ${lives}` : ''); (c.children[3] as HTMLElement).hidden = !lost; c.classList.toggle('hot', o.left < 15); c.classList.toggle('mid', o.got && o.stars < 4 && o.left >= 15);
   }
@@ -71,8 +72,8 @@ export class Hud {
     this.combo.hidden = !c; if (c) { this.text(this.combo.children[0], 'c0', c.name); this.text(this.combo.children[1], 'c1', `${c.pts} x${c.mult}`); this.text(this.combo.children[2], 'c2', `S/ ${c.worth.toFixed(2)}`); if (this.last.cm !== String(c.mult)) { this.last.cm = String(c.mult); this.combo.classList.remove('pum'); void this.combo.offsetWidth; this.combo.classList.add('pum'); } this.width(this.combo.querySelector('i')!, 'c3', c.left * 100); }
     this.balance.hidden = tilt === null; if (tilt !== null) { (this.balance.firstElementChild as HTMLElement).style.left = Math.min(100, tilt * 100) + '%'; this.balance.classList.toggle('hot', tilt > 0.82); }
   }
-  /** Primera vez que sale una pirueta. */
-  discover(name: string, n: number, all: number) { document.querySelector('.found')?.remove(); const e = el('div', 'found'); e.textContent = `Pirueta nueva: ${name} (${n}/${all})`; setTimeout(() => e.remove(), 2400); }
+  /** Avance de un reto: aparece un momento y se va. */
+  reto(text: string, n: string, ok = false) { document.querySelector('.reto')?.remove(); const e = el('div', 'reto' + (ok ? ' ok' : ''), '<span></span><b></b>'); e.children[0].textContent = text; e.children[1].textContent = n; setTimeout(() => e.remove(), ok ? 3600 : 2200); }
   zone(name: string) { this.zoneEl?.remove(); const e = (this.zoneEl = el('div', 'zone')); e.textContent = name; setTimeout(() => e.remove(), 2600); }
   /** Puesto en el pique, bien grande. */
   setRace(n: number | null, all = 4) { this.raceEl.hidden = n === null; if (n !== null) { this.text(this.raceEl.children[0], 'r0', `${n}.º`); this.text(this.raceEl.children[1], 'r1', `de ${all}`); } }
@@ -81,12 +82,20 @@ export class Hud {
   setPrompt(t: string | null) { this.prompt.hidden = !t; if (t) this.text(this.prompt.lastElementChild!, 'p', t); }
   setChase(a: string | null, b = '') { this.chase.hidden = !a; if (a) { this.text(this.chase.children[0], 'c', a); this.text(this.chase.children[1], 'c2', b); } }
   float(t: string, bad = false) { const f = el('div', 'float' + (bad ? ' neg' : '')); f.textContent = t; setTimeout(() => f.remove(), 1700); }
-  toast(t: string, sec = 3.4) { this.toastEl?.remove(); const me = (this.toastEl = el('div', 'toast')); me.textContent = t; clearTimeout(this.toastT); this.toastT = window.setTimeout(() => me.remove(), sec * 1000); }
-  quiet() { this.toastEl?.remove(); document.querySelectorAll('.float').forEach((f) => f.remove()); }
+/** La moto está rodando: nada de textos encima. */ moving = false; private wait?: { t: string; sec: number; seen?: () => void; ttl: number }; private goalT = 0; private goalNow = '';
+  /** Aviso con texto. Si la moto va rodando, espera hasta 8 segundos a que se detenga; después ya no viene al caso. */
+  toast(t: string, sec = 3.4, seen?: () => void) {
+    if (this.moving) { this.wait = { t, sec, seen, ttl: 8 }; return; } this.wait = undefined; this.toastEl?.remove(); const me = (this.toastEl = el('div', 'toast')); me.textContent = t; clearTimeout(this.toastT); this.toastT = window.setTimeout(() => me.remove(), sec * 1000); seen?.();
+  }
+  tick(dt: number, moving: boolean) {
+    if (moving && !this.moving) { const e = this.toastEl; if (e) { e.classList.add('fuera'); setTimeout(() => e.remove(), 700); } this.toastEl = undefined; } this.moving = moving; const w = this.wait; if (w && (w.ttl -= dt) < 0) this.wait = undefined; else if (w && !moving) this.toast(w.t, w.sec, w.seen);
+    this.goalT -= dt; this.goal.classList.toggle('fuera', this.goalT < 0);
+  }
+  quiet() { this.wait = undefined; this.toastEl?.remove(); document.querySelectorAll('.float').forEach((f) => f.remove()); }
   fade(text: string, mid: () => void, hold = 900) { this.fadeEl.firstElementChild!.textContent = text; this.fadeEl.classList.add('on'); setTimeout(() => { mid(); setTimeout(() => this.fadeEl.classList.remove('on'), hold); }, 500); }
 
   /** Globo de diálogo pegado a alguien del mundo. */
-  say(text: string, at: () => THREE.Vector3, sec: number, cls = '') { if (this.bubbles.length > 3) this.bubbles.shift()!.e.remove(); const e = el('div', 'say ' + cls); e.textContent = text; const b = { e, at, t: sec }; this.bubbles.push(b); return b; }
+  say(text: string, at: () => THREE.Vector3, sec: number, cls = '') { if (this.bubbles.length > (TOUCH ? 0 : 1)) this.bubbles.shift()!.e.remove(); const e = el('div', 'say ' + cls); e.textContent = text; const b = { e, at, t: sec }; this.bubbles.push(b); return b; }
   hush() { this.bubbles.forEach((b) => b.e.remove()); this.bubbles = []; }
   updateBubbles(dt: number, cam: THREE.Camera) {
     this.bubbles = this.bubbles.filter((b) => {

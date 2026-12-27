@@ -15,7 +15,7 @@ export class Pads {
     hold('gas', 'Acelera', 1); hold('brake', 'Frena', -1);
     const t = el('button', 'truco', 'Truco', this.root); t.onpointerdown = (e) => { t.setPointerCapture(e.pointerId); this.trick = true; t.classList.add('on'); }; t.onpointerup = t.onpointercancel = () => { this.trick = false; t.classList.remove('on'); };
     const tap = (cls: string, label: string, fn: () => void) => { const b = el('button', cls, label, this.root); b.onpointerdown = (e) => { e.preventDefault(); fn(); }; return b; };
-    this.eat = tap('act eat', 'Comer', on.eat); tap('act shout', 'Gritar', on.shout); tap('act pz', 'Pausa', on.pause);
+    this.eat = tap('act eat', 'Comer', on.eat); tap('act shout', 'Gritar', on.shout); tap('act pz', 'Celular', on.pause);
     this.root.oncontextmenu = (e) => e.preventDefault();
   }
   show(v: boolean) { this.root.hidden = !v; if (!v) { this.steer = this.gas = 0; this.trick = false; this.knob.style.transform = ''; this.root.querySelectorAll('.on').forEach((b) => b.classList.remove('on')); } }

@@ -82,11 +82,13 @@ export const COPS: Cop[] = [
 export const FINE = 25;
 
 // ---------- Mejoras ----------
-export interface MotoModel { name: string; price: number; note: string; stats: MotoStats }
+export interface MotoModel { name: string; price: number; note: string; /** Carrocería: 0 vieja, 1 urbana, 2 deportiva. */ shape: number; stats: MotoStats }
 export const MOTOS: MotoModel[] = [
-  { name: 'La Abuela', price: 0, note: 'Prende cuando quiere.', stats: { max: 15.5, acc: 10, stop: 25 } },
-  { name: 'La Pulguita', price: 110, note: 'Corre más y frena bien.', stats: { max: 19, acc: 12.5, stop: 29 } },
-  { name: 'La Pantera', price: 290, note: 'El patrullero ni te ve.', stats: { max: 23, acc: 15.5, stop: 34 } },
+  { name: 'La Abuela', price: 0, note: 'Prende cuando quiere.', shape: 0, stats: { max: 15.5, acc: 10, stop: 25 } },
+  { name: 'La Pulguita', price: 110, note: 'Corre más y frena bien.', shape: 1, stats: { max: 19, acc: 12.5, stop: 29 } },
+  { name: 'La Pantera', price: 290, note: 'El patrullero ni te ve.', shape: 2, stats: { max: 23, acc: 15.5, stop: 34 } },
+  { name: 'La Chichera', price: 180, note: 'Fosforescente. Se ve desde el cerro.', shape: 1, stats: { max: 21, acc: 14, stop: 31 } },
+  { name: 'La Dorada', price: 460, note: 'Brilla más que tu futuro.', shape: 2, stats: { max: 24, acc: 16.5, stop: 35 } },
 ];
 export interface Bag { name: string; price: number; note: string; dmg: number; hide: number }
 export const BAGS: Bag[] = [

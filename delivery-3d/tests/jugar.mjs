@@ -45,14 +45,14 @@ await p.evaluate((style) => {
 let n = 0; const seen = new Set(), snap = async (k) => { if (!shots || seen.has(k)) return; seen.add(k); await p.evaluate(() => { toque.step(0.7); toque.render(); }); await p.screenshot({ path: `${shots}/${style}-${String(++n).padStart(2, '0')}-${k}.jpg`, type: 'jpeg' }); };
 try {
   if (style === 'paseo') {
-    await p.click('.title .alt');
+    await p.click('.title .go'); await p.click('.card .go'); await p.click('.cel .libre');
     for (let i = 0; i < 6; i++) {
-      const r = await p.evaluate((i) => { const g = toque.game, t0 = bot.t, c = g.save.cash; if (!g.offerEl) g.action(); const b = g.offerEl.querySelectorAll('button')[i], name = b.textContent; b.click(); while (g.dest && bot.t - t0 < 240) { if (g.state !== 'ride' || g.order || g.offers.length) throw Error('El paseo se interrumpió: ' + g.state); bot.run(1); } return { name, ok: !g.dest, s: Math.round(bot.t - t0), cash: g.save.cash - c, hour: g.hour }; }, i);
+      const r = await p.evaluate((i) => { const g = toque.game, t0 = bot.t, c = g.save.cash; g.pause(true); [...document.querySelectorAll('.app')].find((a) => /Zonas/.test(a.textContent)).click(); const b = document.querySelectorAll('.cuerpo .grid button')[i], name = b.textContent; b.click(); while (g.dest && bot.t - t0 < 240) { if (g.state !== 'ride' || g.order || g.offers.length) throw Error('El paseo se interrumpió: ' + g.state); bot.run(1); } return { name, ok: !g.dest, s: Math.round(bot.t - t0), cash: g.save.cash - c, hour: g.hour }; }, i);
       console.log(`paseo: ${r.name}, ${r.s} s, dinero ${r.cash.toFixed(1)}, turno en ${r.hour} h`); if (!r.ok || r.hour !== 12) throw Error('No llegó a ' + r.name); await snap('lugar' + i);
     }
     if (errors.length) throw Error(errors.join('; ')); console.log('OK'); await b.close(); process.exit(0);
   }
-  await snap('inicio'); await p.click('.title .go'); await p.click('.card .go');
+  await snap('inicio'); await p.click('.title .go'); await p.click('.card .go'); await snap('celular'); await p.click('.cel .trabajar');
   for (let d = 1; d <= days; d++) {
     const t0 = await p.evaluate(() => bot.t); let steps = 0;
     while (true) {
@@ -61,8 +61,8 @@ try {
       const opts = p.locator('.talk .ops button:not(:disabled)'), c = await opts.count(); if (!c) throw Error('Sin opciones: ' + who + ' / ' + txt); await opts.nth(style === 'legal' ? 0 : Math.floor(Math.random() * c)).click(); await p.evaluate(() => bot.s(0.2));
     }
     await snap('resumen'); const r = await p.evaluate(() => ({ s: { ...toque.game.save, tips: 0 }, day: toque.game.day, t: bot.t, falls: bot.falls, resc: bot.resc, pol: bot.log.police, lost: toque.game.lost, st: (bot.st.splice(0).join('') || '-') }));
-    console.log(`${style} día ${d}: ${Math.round(r.t - t0)} s, pedidos ${r.day.orders}, bruto ${r.day.gross.toFixed(1)}, rojas ${r.day.reds}, estrellas/pedido ${r.st}, mordidas ${r.day.bites}, descubierto ${r.day.refunds}, coimas ${r.day.bribes}, piruetas ${r.day.tricks.toFixed(1)}, perdidos ${r.lost}, policía ${r.pol}, caídas ${r.falls}, atascos ${r.resc}, caja ${r.s.cash.toFixed(1)}, estrellas ${r.s.stars.toFixed(1)}, moto ${r.s.moto}, maleta ${r.s.bag}`);
-    if (await p.locator('.card .ko').count()) { console.log('  Perdió el turno'); await p.locator('.card .alt').click(); } else await p.click('.card .go'); await snap('taller'); const buy = p.locator('.it:not(:disabled)'); if (await buy.count()) await buy.first().click(); await p.locator('.card > .go').click(); await p.waitForTimeout(1700);
+    console.log(`${style} día ${d}: ${Math.round(r.t - t0)} s, pedidos ${r.day.orders}, bruto ${r.day.gross.toFixed(1)}, rojas ${r.day.reds}, estrellas/pedido ${r.st}, mordidas ${r.day.bites}, descubierto ${r.day.refunds}, coimas ${r.day.bribes}, piruetas ${r.day.tricks.toFixed(1)}, perdidos ${r.lost}, policía ${r.pol}, caídas ${r.falls}, atascos ${r.resc}, caja ${r.s.cash.toFixed(1)}, estrellas ${r.s.stars.toFixed(1)}, moto ${r.s.moto}, maleta ${r.s.bag}, retos ${r.s.rec.retos}, nivel ${r.s.nivel}`);
+    if (await p.locator('.card .ko').count()) { console.log('  Perdió el turno'); await p.locator('.card .alt').click(); } else await p.click('.card .go'); await snap('taller'); const buy = p.locator('.it:not(:disabled)', { hasText: 'S/' }); if (await buy.count()) await buy.first().click(); await p.locator('.card > .go').click(); await p.waitForTimeout(1700);
   }
   console.log('Persecuciones:', JSON.stringify(await p.evaluate(() => pol))); console.log([...new Set(await p.evaluate(() => bot.log.notes))].slice(0, 12).join(' | ')); if (errors.length) throw Error(errors.join('; ')); console.log('OK');
 } catch (e) { console.log('FALLO:', e.message, errors.join('; ')); seen.delete('fallo'); await snap('fallo'); process.exitCode = 1; }

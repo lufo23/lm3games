@@ -29,6 +29,15 @@ Simulador cómico de delivery en moto por una ciudad peruana de caricatura. El n
 - Manejo (`src/actors/moto.ts`): arranque y freno más fuertes, se planta antes de retroceder, curvas más cerradas, turbo. "Con ayuda" equilibra el caballito y perdona caídas chuecas; "Libre" no.
 - 13 piruetas en `LIST` de `src/game/tricks.ts`, con multiplicador hasta x10 y rangos.
 
+## Prueba 7: pantalla limpia, celular y desbloqueos
+
+- **Pantalla al manejar** (`src/ui/hud.ts`): solo reloj, dinero y mapa. Los textos esperan hasta 8 s a que la moto se detenga; el destino aparece unos segundos y se va.
+- **Celular de Wilmer** (`src/ui/cel.ts`, `phone()` en `game.ts`): único menú, también es la pausa. Trabajar, Manejar libre, Retos, Zonas, Taller, Piques, Piruetas, Ayuda y Ajustes.
+- **Retos** (`src/game/retos.ts`): tres por turno, con pago y premio si se cumplen los tres.
+- **Niveles** (`src/game/nivel.ts`): cada entrega da 1 punto y cada reto 2. Abren zonas de trabajo y motos (`shape` en `data.ts` es la carrocería). Manejar libre tiene toda la ciudad abierta.
+- **Fotos y objetos** (`src/assets/`, `src/world/objetos.ts`): texturas y objetos de Poly Haven, licencia CC0 (utility_box_01 y 02, metal_trash_can, trashbag, fire_hydrant, exterior_aircon_unit, covered_car, cardboard_box_01, old_tyre; asphalt_04, concrete_pavement_02, grey_plaster, red_brick_plaster_patch_02).
+- **Celular real**: las sombras se redibujan un cuadro sí y uno no.
+
 ## Prueba 6: gráficos más realistas
 
 - **Materiales** (`src/world/materials.ts`): asfalto, ladrillo, vitrinas con fondo, pintura de auto y hojas, todo por código. **Efectos** (`src/game/post.ts`, `src/game/fx.ts`): brillo, sombras de contacto, humo, chispas y luces de noche.

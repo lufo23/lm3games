@@ -1,8 +1,13 @@
 // Materiales compartidos y texturas dibujadas con código (sin archivos externos).
 import * as THREE from 'three';
 import { TOUCH } from '../device';
+import ladrilloJpg from '../assets/ladrillo.jpg';
+import objetosJpg from '../assets/objetos.jpg';
+import paredJpg from '../assets/pared.jpg';
+import pistaJpg from '../assets/pista.jpg';
+import veredaJpg from '../assets/vereda.jpg';
 
-export type MatName = 'matte' | 'gloss' | 'glass' | 'glow' | 'neon' | 'tower' | 'grass' | 'asphalt' | 'tile' | 'roof' | 'wood' | 'pool' | 'shop' | 'leaf' | 'brick' | 'line' | 'soft';
+export type MatName = 'matte' | 'gloss' | 'glass' | 'glow' | 'neon' | 'tower' | 'grass' | 'asphalt' | 'tile' | 'roof' | 'wood' | 'pool' | 'shop' | 'leaf' | 'brick' | 'line' | 'soft' | 'objeto';
 
 export function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat = true) {
   const cv = document.createElement('canvas');
@@ -45,13 +50,6 @@ const asphaltTex = canvasTex(1024, 1024, (c) => {
   // Parches de brea y grietas selladas: Lima no perdona
   c.save(); c.translate(640, 330); c.rotate(0.05); c.fillStyle = 'rgba(40,40,48,.2)'; c.beginPath(); c.moveTo(-90, -40); c.lineTo(20, -52); c.lineTo(96, -36); c.lineTo(88, 44); c.lineTo(-30, 56); c.lineTo(-98, 38); c.fill(); c.restore();
   for (let i = 0; i < 9; i++) { let x = R() * 1024, y = R() * 1024, a = R() * 7; c.strokeStyle = `rgba(18,18,24,${0.3 + R() * 0.3})`; c.lineWidth = 1.4 + R() * 2; c.beginPath(); c.moveTo(x, y); for (let k = 0; k < 16; k++) { a += R() * 1.1 - 0.55; x += Math.cos(a) * 17; y += Math.sin(a) * 17; c.lineTo(x, y); } c.stroke(); }
-});
-
-const tileTex = canvasTex(256, 256, (c) => {
-  speckle('#f1f1ee', [['rgba(120,110,100,.12)', 300, 1.2]])(c);
-  c.fillStyle = 'rgba(0,0,0,.035)'; c.fillRect(0, 0, 128, 128); c.fillRect(128, 128, 128, 128);
-  c.strokeStyle = 'rgba(80,75,70,.35)'; c.lineWidth = 3;
-  for (const p of [0, 128, 256]) { c.beginPath(); c.moveTo(p, 0); c.lineTo(p, 256); c.moveTo(0, p); c.lineTo(256, p); c.stroke(); }
 });
 
 const roofTex = canvasTex(256, 256, (c) => {
@@ -159,22 +157,28 @@ seaNormal.repeat.set(26, 26);
 
 const V_COMMON = '#include <common>\nvarying vec3 vDP; varying vec3 vDN; varying float vWY;';
 const V_POS = '#include <project_vertex>\nvDP = position; vDN = normal; vWY = (modelMatrix * vec4(transformed,1.)).y;';
-interface Surface { /** Manchas grandes, grano, chorreado en paredes y relieve. */ big: number; fine: number; drip?: number; bump?: number; /** Tamaño del grano: más alto, más fino. */ scale?: number; shade?: boolean; /** Hiladas de ladrillo con mortero. */ brick?: boolean; /** Pintura de pista gastada. */ worn?: boolean }
+/** Foto incluida en el juego. Mientras carga se ve gris parejo, que equivale a no tener foto. */
+function foto(url: string, color = false) {
+  const t = canvasTex(4, 4, (c) => { c.fillStyle = '#808080'; c.fillRect(0, 0, 4, 4); }); if (!color) t.colorSpace = THREE.NoColorSpace; t.anisotropy = TOUCH ? 4 : 8;
+  const im = new Image(); im.onload = () => { t.dispose(); (t as THREE.Texture).image = im; t.needsUpdate = true; }; im.src = url; return t;
+}
+const FOTOS = { pista: foto(pistaJpg), vereda: foto(veredaJpg), pared: foto(paredJpg), ladrillo: foto(ladrilloJpg) };
+interface Surface { /** Foto real que da el grano, cuántos metros mide y cuánto se nota. */ foto?: keyof typeof FOTOS; metros?: number; peso?: number;  /** Manchas grandes, grano, chorreado en paredes y relieve. */ big: number; fine: number; drip?: number; bump?: number; /** Tamaño del grano: más alto, más fino. */ scale?: number; shade?: boolean; /** Pintura de pista gastada. */ worn?: boolean }
 /** Le da textura a una superficie sin usar mapas propios: manchas, grano, chorreado de humedad y sombra al pie. */
 function surface(m: THREE.MeshStandardMaterial, o: Surface) {
   const f = (n: number) => n.toFixed(3);
   m.onBeforeCompile = (s) => {
-    s.uniforms.uNoise = { value: noise };
+    s.uniforms.uNoise = { value: noise }; if (o.foto) s.uniforms.uFoto = { value: FOTOS[o.foto] };
     s.vertexShader = s.vertexShader.replace('#include <common>', V_COMMON).replace('#include <project_vertex>', V_POS);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDP; varying vec3 vDN; varying float vWY; uniform sampler2D uNoise; float gGrain;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDP; varying vec3 vDN; varying float vWY; uniform sampler2D uNoise; uniform sampler2D uFoto; float gGrain;')
       .replace('#include <color_fragment>', `#include <color_fragment>
       { vec3 an = abs(vDN); bool top = an.y > .6; vec2 q = top ? vDP.xz : an.x > an.z ? vDP.zy : vDP.xy;
-        float big = texture2D(uNoise, q * .037).r - .5; gGrain = texture2D(uNoise, q * ${f(o.scale ?? 0.42)}).g - .5;
+        float big = texture2D(uNoise, q * .037).r - .5; ${o.foto ? `vec3 ph = texture2D(uFoto, q / ${f(o.metros ?? 3)}).rgb * 2.; gGrain = clamp((ph.g - 1.) * .7, -.5, .5);` : `gGrain = texture2D(uNoise, q * ${f(o.scale ?? 0.42)}).g - .5;`}
         float k = 1. + big * ${f(o.big)} + gGrain * ${f(o.fine)};
         ${o.drip && !TOUCH ? `if (!top) k *= 1. - ${f(o.drip)} * texture2D(uNoise, vec2(q.x * .19, q.y * .016)).b;` : ''}
         ${o.shade ? 'if (!top) k *= mix(.6, 1., smoothstep(-.12, 1.5, vWY));' : ''}
         ${o.worn ? 'if (texture2D(uNoise, q * .23).r * .55 + texture2D(uNoise, q * 1.1).g * .45 > .66) discard;' : ''}
-        ${o.brick ? `if (!top) { vec2 g = q / vec2(.27, .115), w = fwidth(g); float r = floor(g.y); g.x += mod(r, 2.) * .5; vec2 f = fract(g), e = smoothstep(vec2(0.), w + .02, f) * smoothstep(vec2(0.), w + .02, 1. - f - vec2(.05, .13)); float fade = smoothstep(.7, .25, w.y), id = fract(sin(dot(vec2(floor(g.x), r), vec2(12.9, 78.2))) * 43758.5); diffuseColor.rgb = mix(diffuseColor.rgb * (.96 + .0 * id), mix(vec3(.4,.37,.33), diffuseColor.rgb * (.74 + id * .5), e.x * e.y), fade); }` : ''}
+        ${o.foto ? `diffuseColor.rgb *= mix(vec3(1.), ph, ${f(o.peso ?? 1)});` : ''}
         diffuseColor.rgb *= k; }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gGrain * .22, .04, 1.);');
     if (o.bump && !TOUCH) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -247,21 +251,22 @@ const paintMat = (() => {
 })();
 
 export const mats: Record<MatName, THREE.Material> = {
-  matte: surface(std({ roughness: 0.86 }), { big: 0.2, fine: 0.12, drip: 0.26, bump: 0.004, shade: true }),
+  matte: surface(std({ roughness: 0.86 }), { big: 0.2, fine: 0, drip: 0.26, bump: 0.005, shade: true, foto: 'pared', metros: 3.2, peso: 0.6 }),
   gloss: paintMat,
   glass: std({ roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.3, depthWrite: false, envMapIntensity: 1.6 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
   neon: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
   tower: surface(std({ map: towerTex, emissiveMap: towerGlow, emissive: 0xffffff, emissiveIntensity: 0, roughness: 1, metalness: 1, roughnessMap: towerShine, metalnessMap: towerShine, envMapIntensity: 1.5 }), { big: 0.16, fine: 0.06, drip: 0.2, shade: true }),
   grass: surface(std({ map: grassTex, roughness: 1 }), { big: 0.6, fine: 0.35, bump: 0.03, scale: 0.7 }),
-  asphalt: surface(std({ map: asphaltTex, roughness: 0.86 }), { big: 0.5, fine: 0.15, bump: 0.006, scale: 1.3 }),
-  tile: surface(std({ map: tileTex, roughness: 0.8 }), { big: 0.26, fine: 0.12, bump: 0.004 }),
+  asphalt: surface(std({ map: asphaltTex, roughness: 0.86 }), { big: 0.5, fine: 0, bump: 0.008, foto: 'pista', metros: 2.6 }),
+  tile: surface(std({ roughness: 0.84 }), { big: 0.26, fine: 0, bump: 0.006, foto: 'vereda', metros: 3.6 }),
   roof: surface(std({ map: roofTex, roughness: 0.75 }), { big: 0.3, fine: 0.12 }),
   wood: std({ map: woodTex, roughness: 0.6 }),
   pool: std({ normalMap: waves, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.08, metalness: 0.05 }),
   soft: std({ roughness: 0.78 }),
+  objeto: std({ map: foto(objetosJpg, true), roughness: 0.7, metalness: 0.05, color: '#ffffff' }),
   shop: shopMat,
-  brick: surface(std({ roughness: 0.92 }), { big: 0.3, fine: 0.3, drip: 0.2, bump: 0.006, shade: true, brick: true }),
+  brick: surface(std({ roughness: 0.92 }), { big: 0.3, fine: 0, drip: 0.2, bump: 0.012, shade: true, foto: 'ladrillo', metros: 2.3, peso: 0.8 }),
   line: surface(std({ roughness: 0.7 }), { big: 0.2, fine: 0.1, worn: true }),
   leaf: foliage,
 };

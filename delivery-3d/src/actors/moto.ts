@@ -32,10 +32,12 @@ const STYLE: Style[] = [
   { main: '#a8553c', tank: '#7f8f86', trim: '#6d6357', seat: '#6a4a35', metal: '#8d8274' },
   { main: '#2487d8', tank: '#2487d8', trim: '#ffffff', seat: '#22252c', metal: '#c9ced4' },
   { main: '#17181f', tank: '#17181f', trim: '#d6ff3f', seat: '#17181f', metal: '#e2e5ea' },
+  { main: '#ff2e88', tank: '#ff2e88', trim: '#d6ff3f', seat: '#2a1c5e', metal: '#d9dde2' },
+  { main: '#c9962a', tank: '#c9962a', trim: '#17181f', seat: '#17181f', metal: '#e8c878' },
 ];
 
-function wheel(level: number) {
-  const s = STYLE[level], parts = [clean(paint(new THREE.TorusGeometry(R - 0.12, 0.018, 6, 22), level === 2 ? s.trim : s.metal))];
+function wheel(level: number, look = level) {
+  const s = STYLE[look], parts = [clean(paint(new THREE.TorusGeometry(R - 0.12, 0.018, 6, 22), level === 2 ? s.trim : s.metal))];
   { const t = new THREE.TorusGeometry(R - 0.052, 0.058, TOUCH ? 6 : 8, 40), p = t.attributes.position; for (let i = 0; i < p.count; i++) { const q = i % 41, d = Math.hypot(p.getX(i), p.getY(i)); if (q % 2 && d > R - 0.03) { p.setX(i, p.getX(i) * 0.975); p.setY(i, p.getY(i) * 0.975); } } t.computeVertexNormals(); parts.push(clean(paint(t, '#141517'))); const k = new THREE.CylinderGeometry(0.115, 0.115, 0.012, 22); k.rotateX(Math.PI / 2); k.translate(0, 0, 0.05); parts.push(clean(paint(k, '#aeb4bb'))); }
   const n = level === 2 ? 5 : 14;
   for (let i = 0; i < n; i++) { const g = new THREE.BoxGeometry(level === 2 ? 0.045 : 0.012, (R - 0.12) * 2, 0.02); g.rotateZ((i / n) * Math.PI); parts.push(clean(paint(g, s.metal))); }
@@ -44,8 +46,8 @@ function wheel(level: number) {
   return mergeGeometries([g, hub], false)!;
 }
 
-function body(level: number) {
-  const s = STYLE[level], p: THREE.BufferGeometry[] = [], li: THREE.BufferGeometry[] = [];
+function body(level: number, look = level) {
+  const s = STYLE[look], p: THREE.BufferGeometry[] = [], li: THREE.BufferGeometry[] = [];
   // Chasis y motor
   p.push(tube([[0, 0.8, 0.42], [0, 0.5, 0.3], [0, 0.3, 0.05], [0, 0.32, -0.3]], 0.028, '#2a2c31'), tube([[0, 0.78, 0.38], [0, 0.72, 0], [0, 0.68, -0.5]], 0.028, '#2a2c31'));
   // Motor: cárter, cilindro inclinado con aletas, culata, tapas y carburador
@@ -85,8 +87,8 @@ function body(level: number) {
 }
 
 /** Lo que gira con el timón: horquilla, faro, manubrio y espejos. Origen en el eje de dirección. */
-function steering(level: number) {
-  const s = STYLE[level], p: THREE.BufferGeometry[] = [], li: THREE.BufferGeometry[] = [];
+function steering(level: number, look = level) {
+  const s = STYLE[look], p: THREE.BufferGeometry[] = [], li: THREE.BufferGeometry[] = [];
   for (const k of [1, -1]) {
     p.push(tube([[k * 0.09, 0.95, 0.4], [k * 0.09, R, FRONT]], 0.024, s.metal), tube([[0, 0.97, 0.4], [k * 0.18, 1.02, 0.37], [k * 0.33, 1.0, 0.27]], 0.016, '#2a2c31'), drum(0.024, 0.12, k * 0.33, 0.995, 0.265, level === 2 ? s.trim : '#1a1b1e'));
     if (level || k > 0) p.push(tube([[k * 0.22, 1.02, 0.35], [k * 0.27, 1.16, 0.37]], 0.008, '#2a2c31'), blob(0.065, 0.045, 0.012, k * 0.28, 1.19, 0.37, '#9fc3d6'));
@@ -153,12 +155,12 @@ export class Moto {
     this.dress(0, 0);
   }
 
-  dress(moto: number, bag: number) {
+  dress(moto: number, bag: number, look = moto) {
     for (const g of [this.lean, this.front]) for (const o of [...g.children]) if (o.userData.skin) { (o as THREE.Mesh).geometry.dispose(); g.remove(o); }
-    const b = body(moto), s = steering(moto), put = (g: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material) => { const me = new THREE.Mesh(geo, m); me.userData.skin = true; me.castShadow = m !== lightMat; me.receiveShadow = true; g.add(me); };
+    const b = body(moto, look), s = steering(moto, look), put = (g: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material) => { const me = new THREE.Mesh(geo, m); me.userData.skin = true; me.castShadow = m !== lightMat; me.receiveShadow = true; g.add(me); };
     put(this.lean, b.solid, mats.gloss); put(this.lean, b.lights, lightMat);
     this.front.position.set(0, 0, 0.4); for (const g of [s.solid, s.lights]) g.translate(0, 0, -0.4); put(this.front, s.solid, mats.gloss); put(this.front, s.lights, lightMat);
-    const w = wheel(moto); this.wf.geometry.dispose(); this.wr.geometry.dispose(); this.wf.geometry = w; this.wr.geometry = w.clone();
+    const w = wheel(moto, look); this.wf.geometry.dispose(); this.wr.geometry.dispose(); this.wf.geometry = w; this.wr.geometry = w.clone();
     for (const m of [this.wf, this.wr]) { m.material = mats.gloss; m.castShadow = true; } this.wf.position.set(0, R, FRONT - 0.4); this.wr.position.set(0, R, REAR); this.front.add(this.wf);
     this.bag?.removeFromParent(); this.bag = bagMesh(bag); this.rider.bones.spine.add(this.bag);
   }

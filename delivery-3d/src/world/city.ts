@@ -6,6 +6,7 @@ import { foliage, signTex } from './materials';
 import { leafBall, plain } from './plants';
 import { aire, frente, tienda, unirLetreros, vereda, type MarcaId, type Panel } from './tiendas';
 import { garden, houseShell, palm, plant, type HouseStyle } from './house';
+import { objeto } from './objetos';
 import { parkedCar, type CarType } from '../actors/car';
 import { barranco, cerroReal, estacionGamarra, gente, jiron, lados, ovalo, parqueKennedy, torreGris } from './lugares';
 import { BAJADA, BUMPS, BX, BZ, district, hasSignal, HOLES, inGrid, OVALO, RAMP, RAMPS, RX, RZ, signalFor, TRAIN_X, X0, X1, Z0, Z1 } from './grid';
@@ -109,7 +110,7 @@ export function buildCity(scene: THREE.Scene): City {
   const house = (b: Builder, x: number, z: number, ry: number, i: number) => {
     const s = HOUSES[i % HOUSES.length];
     b.at(x, z, ry, () => { houseShell(b, s, false, i); garden(b, s, i); b.floor(4.4, 8.4, 8.4, 0.02, 8.3, '#c9c3b8', { mat: 'tile', tex: 2.8 }); b.block(11, 3.2, 8, 0, 0, 0); });
-    if (r() < 0.6) { const q = new THREE.Vector3(8.5, 0, 7.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry); parkedCar(b, x + q.x, z + q.z, ry, (['sedan', 'suv', 'hatch'] as CarType[])[i % 3], ['#e9ecef', '#2f6fb0', '#d9533f', '#3a3f46', '#e9a13b'][i % 5], 0); }
+    if (r() < 0.6) { const q = new THREE.Vector3(8.5, 0, 7.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry); if (i % 4 === 1) { b.add(objeto('covered_car'), '#ffffff', x + q.x, 0, z + q.z, { mat: 'objeto', ry }); b.at(x + q.x, z + q.z, ry, () => b.block(1.7, 1.35, 4.2, 0, 0, 0)); } else parkedCar(b, x + q.x, z + q.z, ry, (['sedan', 'suv', 'hatch'] as CarType[])[i % 3], ['#e9ecef', '#2f6fb0', '#d9533f', '#3a3f46', '#e9a13b'][i % 5], 0); }
   };
   const yard = (b: Builder, cx: number, cz: number) => { b.floor(45, 45, cx, 0.008, cz, '#7cc054', { mat: 'grass', tex: 6 }); };
   const shop = (b: Builder, x: number, z: number, ry: number, w: number, floors: number, wall: string, awn: string, name: string, bg: string, fg: string, sub?: string) => {

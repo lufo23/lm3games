@@ -25,4 +25,6 @@ function boot() {
   // Para las pruebas automáticas (#test): el tiempo avanza solo cuando se le pide
   else (window as unknown as Record<string, unknown>).toque = { game, step: (sec: number) => { for (let t = 0; t < sec; t += 1 / 50) game.update(1 / 50); }, render: () => game.render(), lane: laneAt };
 }
-boot();
+// Primero se pinta el aviso de carga y recién después se arma la ciudad, que ocupa todo el procesador
+const load = document.getElementById('load')!, start = () => { boot(); load.classList.add('off'); setTimeout(() => load.remove(), 500); };
+if (location.hash.startsWith('#test')) start(); else requestAnimationFrame(() => setTimeout(start, 30));

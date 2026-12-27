@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { TOUCH } from '../device';
 import { Builder, mergeGeometries } from './builder';
 import { canvasTex } from './materials';
+import { objeto, type Objeto } from './objetos';
 
 type C2 = CanvasRenderingContext2D;
 export interface Marca { name: string; sub: string; bg: string; fg: string; /** Segundo color: columnas y bordes. */ alt: string; wall: string; /** Dibuja el logo en un cuadro de 100 x 100. */ logo: (c: C2) => void; font?: string }
@@ -64,7 +65,7 @@ export function tienda(b: Builder, panel: Panel, id: MarcaId, x: number, z: numb
   });
 }
 /** Equipo de aire acondicionado de azotea. */
-export function aire(b: Builder, x: number, y: number, z: number) { b.box(1.5, 1, 1.1, x, y + 0.14, z, '#d5d8da', { r: 0.04 }); b.cyl(0.4, 0.4, 0.06, x, y + 1.13, z, '#3a3d43', { seg: 16 }); b.box(0.12, 0.14, 1, x - 0.55, y, z, '#55585e'); b.box(0.12, 0.14, 1, x + 0.55, y, z, '#55585e'); for (let i = 0; i < 5; i++) b.box(1.2, 0.03, 0.02, x, y + 0.35 + i * 0.13, z + 0.555, '#8b9096'); }
+export function aire(b: Builder, x: number, y: number, z: number) { b.add(objeto('exterior_aircon_unit', 1.5), '#ffffff', x, y, z, { mat: 'objeto' }); b.add(objeto('exterior_aircon_unit', 1.5), '#ffffff', x + 1.5, y, z - 0.4, { mat: 'objeto', ry: 0.1 }); }
 
 // ---------- Cosas de la calle ----------
 const calle = (t: string, d: string) => once('c' + t + d, () => canvasTex(256, 80, (c) => { c.fillStyle = '#12508c'; c.fillRect(0, 0, 256, 80); c.strokeStyle = '#ffffff'; c.lineWidth = 3; c.strokeRect(4, 4, 248, 72); c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.font = '900 30px Arial'; c.fillText(t, 128, 40, 236); c.font = '700 17px Arial'; c.fillText(d, 128, 64); }, false));
@@ -81,8 +82,9 @@ export function vereda(b: Builder, panel: Panel, ry: number, i: number, distrito
   b.cyl(0.035, 0.035, 2.9, 23.2, 0, 23.2, G, { seg: 7 }); b.block(0.16, 2.6, 0.16, 23.2, 0, 23.2, false); for (const r of [0, Math.PI]) put(calle(NOMBRES[i % 8], distrito), 1.1, 0.34, 23.2, 2.72, 23.2 + (r ? -0.045 : 0.045), r); for (const r of [Math.PI / 2, -Math.PI / 2]) put(calle(NOMBRES[(i * 3 + 1) % 8], distrito), 1.1, 0.34, 23.2 + (r > 0 ? 0.045 : -0.045), 2.36, 23.2, r);
   if (i % 3 === 0) { b.cyl(0.03, 0.03, 2.1, -10, 0, 25.3, G, { seg: 6 }); put(noEst(), 0.56, 0.56, -10, 2.15, 25.34); } else if (i % 3 === 1) { b.cyl(0.03, 0.03, 2.1, 20.4, 0, 25.3, G, { seg: 6 }); put(pare(), 0.66, 0.66, 20.4, 2.2, 25.34); }
   // Hidrante, caja de luz, buzón y bolsas de basura
-  if (i % 2) { const x = 10.5, z = 25; b.cyl(0.11, 0.13, 0.55, x, 0, z, '#d8a51a', { seg: 10 }); b.ball(0.12, x, 0.56, z, '#d8a51a', { seg: 9 }); b.cyl(0.05, 0.05, 0.34, x, 0.2, z, '#b8860b', { seg: 8, rz: Math.PI / 2 }); b.block(0.3, 0.7, 0.3, x, 0, z, false); } else { b.box(0.7, 1.15, 0.36, -19.5, 0, 24.9, '#8d9a8a', { r: 0.03 }); b.box(0.6, 0.9, 0.02, -19.5, 0.12, 25.09, '#7b8878'); b.block(0.7, 1.2, 0.4, -19.5, 0, 24.9, false); }
-  b.cyl(0.36, 0.36, 0.012, 3.4 * (i % 2 ? 1 : -1), 0.004, 23.2, '#5b5f66', { seg: 18 }); if (i % 4 === 2) for (const [x, r, c] of [[-3.1, 0.3, '#17181b'], [-2.6, 0.24, '#23262b'], [-3.5, 0.22, '#3f6fb0']] as const) { b.ball(r, x, r * 0.75, 25, c, { mat: 'gloss', seg: 9, s: [1, 0.85, 0.95] }); b.cyl(0.02, 0.06, 0.1, x, r * 1.5, 25, c, { seg: 5 }); }
+  const ob = (n: Objeto, x: number, z: number, r = 0, s = 1, c = '#ffffff') => b.add(objeto(n, s), c, x, 0, z, { mat: 'objeto', ry: r });
+  if (i % 2) { ob('fire_hydrant', 10.5, 25, i); b.block(0.3, 0.7, 0.3, 10.5, 0, 25, false); } else { ob(i % 4 ? 'utility_box_01' : 'utility_box_02', -19.5, 24.9, 0, 1.08); b.block(0.8, 1.2, 0.4, -19.5, 0, 24.9, false); }
+  b.cyl(0.36, 0.36, 0.012, 3.4 * (i % 2 ? 1 : -1), 0.004, 23.2, '#5b5f66', { seg: 18 }); if (i % 4 === 2) { ob('trashbag', -3.1, 25, 0.4, 1.15); ob('trashbag', -2.5, 25.1, 2.2); ob('trashbag', -3.7, 25.15, 4, 0.9); ob('cardboard_box_01', -4.4, 25, 0.5, 1.15); ob('cardboard_box_01', -4.45, 24.45, 1.3); } if (i % 5 === 3) { const y = objeto('old_tyre', 1.05); y.translate(0, 0, 0); b.add(y, '#ffffff', 6.2, 0.1, 25.2, { mat: 'objeto', rx: Math.PI / 2 }); b.add(objeto('old_tyre', 1.05), '#ffffff', 6.25, 0.27, 25.17, { mat: 'objeto', rx: Math.PI / 2 }); }
   if (bus) b.at(10, 24.6, 0, () => { // paradero techado con afiche
     for (const x of [-1.9, 1.9]) for (const z of [-0.5, 0.35]) b.box(0.07, 2.45, 0.07, x, 0, z, '#3a4046'); b.box(4.3, 0.1, 1.5, 0, 2.45, 0, '#2f8f74', { r: 0.03 }); b.box(3.7, 1.5, 0.03, 0, 0.65, -0.5, '#bfe3ee', { mat: 'glass' }); b.box(2.4, 0.07, 0.4, -0.3, 0.45, -0.25, '#b8bcc2'); for (const x of [-1.2, 0.6]) b.box(0.06, 0.45, 0.3, x, 0, -0.25, '#3a4046'); b.box(0.12, 1.75, 1.05, 1.95, 0.45, -0.05, '#3a4046'); b.block(4, 2.4, 0.3, 0, 0, -0.45, false); b.block(0.2, 2.2, 1, 1.95, 0, -0.05, false);
     for (const s of [-1, 1]) { const p = b.world(1.95 + s * 0.07, 1.32, -0.05); panel(paradero(), 0.95, 1.6, p.x, p.y, p.z, ry + (s * Math.PI) / 2); }

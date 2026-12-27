@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, paint, rng, type Box } from '../world/builder';
 import { mats } from '../world/materials';
+import { objeto } from '../world/objetos';
 import { BX, BZ, groundY, hasSignal, inGrid, OVALO, RX, RZ, signalFor } from '../world/grid';
 import { kinds, vehicleMesh, type Kind } from './vehicles';
 import { Character, randomLook } from './character';
@@ -147,13 +148,12 @@ export class Knock {
   private items: { m: THREE.Object3D; p: THREE.Vector3; v: THREE.Vector3; w: THREE.Vector3; home: THREE.Vector3; live: boolean; t: number; r: number }[] = [];
   constructor(bins: [number, number][]) {
     const part = (g: THREE.BufferGeometry, c: string, y: number) => { g.translate(0, y, 0); return norm(paint(g, c)); };
-    const bin = mergeGeometries([part(new THREE.CylinderGeometry(0.3, 0.25, 0.8, 14), '#2f8f74', 0.4), part(new THREE.CylinderGeometry(0.33, 0.33, 0.08, 14), '#1f5f4d', 0.82), part(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 10), '#d8dcd6', 0.87)], false)!;
+    const bin = paint(objeto('metal_trash_can', 1.05), '#ffffff'), carton = paint(objeto('cardboard_box_01', 1.4), '#ffffff');
     const cone = mergeGeometries([part(new THREE.CylinderGeometry(0.03, 0.2, 0.62, 14), '#ff7a2b', 0.34), part(new THREE.CylinderGeometry(0.1, 0.135, 0.14, 14), '#ffffff', 0.36), part(new THREE.BoxGeometry(0.44, 0.04, 0.44), '#ff7a2b', 0.02)], false)!;
-    const box = mergeGeometries([part(new THREE.BoxGeometry(0.6, 0.5, 0.5), '#c99a62', 0.25), part(new THREE.BoxGeometry(0.62, 0.02, 0.1), '#e9d3a8', 0.5)], false)!;
-    const add = (g: THREE.BufferGeometry, x: number, z: number, r: number) => { const m = new THREE.Mesh(g, mats.soft); m.castShadow = true; m.position.set(x, groundY(x, z), z); this.group.add(m); this.items.push({ m, p: m.position, v: new THREE.Vector3(), w: new THREE.Vector3(), home: m.position.clone(), live: false, t: 0, r }); };
+    const add = (g: THREE.BufferGeometry, x: number, z: number, r: number) => { const m = new THREE.Mesh(g, g === cone ? mats.soft : mats.objeto); m.castShadow = true; m.position.set(x, groundY(x, z), z); this.group.add(m); this.items.push({ m, p: m.position, v: new THREE.Vector3(), w: new THREE.Vector3(), home: m.position.clone(), live: false, t: 0, r }); };
     bins.forEach(([x, z]) => add(bin, x, z, 0.3));
     for (const [x, z] of [[-27.5, 14], [-27.5, 16.2], [-27.5, 18.4], [27.5, -18], [27.5, -16], [27.5, -14], [4, 27.6], [6.4, 27.6], [8.8, 27.6]]) add(cone, x, z, 0.2);
-    for (const [x, z] of [[45, -39.4], [45.7, -39.2], [-39.6, 58.5], [-39.5, 59.2], [70, -40]]) add(box, x, z, 0.3);
+    for (const [x, z] of [[45, -39.4], [45.7, -39.2], [-39.6, 58.5], [-39.5, 59.2], [70, -40]]) add(carton, x, z, 0.3);
   }
   /** Oculta los que están lejos. */
   show(x: number, z: number, d: number) { for (const i of this.items) i.m.visible = Math.abs(i.p.x - x) < d && Math.abs(i.p.z - z) < d; }
