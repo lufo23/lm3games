@@ -31,6 +31,7 @@ export class Hud {
   private clock = el('div', 'clock', `<small></small><div class="num"></div><div class="five">${STAR.repeat(5)}</div><p></p>`);
   private combo = el('div', 'combo', '<b></b><div class="num"></div><em></em><div class="bar"><i></i></div>');
   private balance = el('div', 'balance', '<i></i>');
+  private raceEl = el('div', 'race', '<div class="num"></div><span></span>');
   private zoneEl?: HTMLElement;
   private meters = el('div', 'meters', (Object.keys(ICONS) as Meter[]).map((k) => `<div class="m ${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${k[0].toUpperCase() + k.slice(1)}</span><div class="bar"><i></i></div></div>`).join(''));
   private prompt = el('button', 'prompt', `${TOUCH ? '' : '<kbd>E</kbd>'}<span></span>`);
@@ -43,13 +44,13 @@ export class Hud {
   onPrompt?: () => void;
 
   constructor() {
-    this.map.width = this.map.height = 352; this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = true; this.prompt.onclick = () => this.onPrompt?.();
+    this.map.width = this.map.height = 352; this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = this.raceEl.hidden = true; this.prompt.onclick = () => this.onPrompt?.();
     if (!TOUCH) this.help.innerHTML = '<kbd>W</kbd> <kbd>S</kbd> acelera y frena &nbsp; <kbd>A</kbd> <kbd>D</kbd> gira<br><kbd>C</kbd> muerde el pedido: turbo &nbsp; <kbd>H</kbd> grita<br><kbd>Espacio</kbd> brinco y piruetas &nbsp; <kbd>Q</kbd> derrapa<br> <kbd>Esc</kbd> pausa';
   }
   private text(e: Element, key: string, v: string) { if (this.last[key] !== v) { this.last[key] = v; e.textContent = v; } }
   private width(e: HTMLElement, key: string, v: number) { const s = Math.round(v) + '%'; if (this.last[key] !== s) { this.last[key] = s; e.style.width = s; } }
 
-  visible(on: boolean) { for (const e of [this.goal, this.money, this.map, this.help, this.meters, this.speed]) e.hidden = !on; if (!on) { this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = true; this.zoneEl?.remove(); } }
+  visible(on: boolean) { for (const e of [this.goal, this.money, this.map, this.help, this.meters, this.speed]) e.hidden = !on; if (!on) { this.prompt.hidden = this.chase.hidden = this.clock.hidden = this.combo.hidden = this.balance.hidden = this.raceEl.hidden = true; this.zoneEl?.remove(); } }
   setGoal(a: string, b: string, k: number | null) { this.text(this.goal.children[0], 'g', a); this.text(this.goal.children[1], 'g2', b); const br = this.goal.children[2] as HTMLElement; br.hidden = k === null; if (k !== null) { this.width(br.firstElementChild as HTMLElement, 'gb', k * 100); br.classList.toggle('low', k < 0.25); } }
   setMoney(cash: number, stars: number, day: number, hour: number, dt: number) {
     const d = cash - this.shown; this.shown = Math.abs(d) < 0.04 ? cash : this.shown + d * Math.min(1, dt * 7);
@@ -73,6 +74,10 @@ export class Hud {
   /** Primera vez que sale una pirueta. */
   discover(name: string, n: number, all: number) { document.querySelector('.found')?.remove(); const e = el('div', 'found'); e.textContent = `Pirueta nueva: ${name} (${n}/${all})`; setTimeout(() => e.remove(), 2400); }
   zone(name: string) { this.zoneEl?.remove(); const e = (this.zoneEl = el('div', 'zone')); e.textContent = name; setTimeout(() => e.remove(), 2600); }
+  /** Puesto en el pique, bien grande. */
+  setRace(n: number | null, all = 4) { this.raceEl.hidden = n === null; if (n !== null) { this.text(this.raceEl.children[0], 'r0', `${n}.º`); this.text(this.raceEl.children[1], 'r1', `de ${all}`); } }
+  /** Cuenta regresiva al centro. */
+  count(t: string) { document.querySelector('.count')?.remove(); const e = el('div', 'count'); e.textContent = t; setTimeout(() => e.remove(), 850); }
   setPrompt(t: string | null) { this.prompt.hidden = !t; if (t) this.text(this.prompt.lastElementChild!, 'p', t); }
   setChase(a: string | null, b = '') { this.chase.hidden = !a; if (a) { this.text(this.chase.children[0], 'c', a); this.text(this.chase.children[1], 'c2', b); } }
   float(t: string, bad = false) { const f = el('div', 'float' + (bad ? ' neg' : '')); f.textContent = t; setTimeout(() => f.remove(), 1700); }
@@ -106,10 +111,10 @@ export class Hud {
     // Rampas: triángulo rosado
     g.fillStyle = '#ff2e88'; for (const b of ramps) { const x = PX(b.x), y = PZ(b.z); g.beginPath(); g.moveTo(x, y - 7); g.lineTo(x + 7, y + 6); g.lineTo(x - 7, y + 6); g.fill(); }
   }
-  drawMap(px: number, pz: number, yaw: number, path: [number, number][], marks: { x: number; z: number; c: string }[], icons: { x: number; z: number; c: string; t: string; near?: boolean }[]) {
+  drawMap(px: number, pz: number, yaw: number, path: [number, number][], marks: { x: number; z: number; c: string }[], icons: { x: number; z: number; c: string; t: string; near?: boolean }[], line?: [number, number][]) {
     const g = this.map.getContext('2d')!, S = 352, z = 1.75;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#241a30'; g.fillRect(0, 0, S, S); g.save();
-    g.translate(S / 2, S / 2 + 34); g.rotate(yaw + Math.PI); g.scale(z, z); g.translate(-PX(px), -PZ(pz)); g.drawImage(this.base, 0, 0);
+    g.translate(S / 2, S / 2 + 34); g.rotate(yaw + Math.PI); g.scale(z, z); g.translate(-PX(px), -PZ(pz)); if (line) { g.lineJoin = g.lineCap = 'round'; for (const [w, c, o] of [[96, '#1d4e78', -26], [28, '#5a4b70', 0]] as const) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); line.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](PX(x + o), PZ(y))); g.stroke(); } } else g.drawImage(this.base, 0, 0);
     if (path.length > 1) { g.strokeStyle = '#d6ff3f'; g.lineWidth = HALF; g.lineJoin = g.lineCap = 'round'; g.beginPath(); path.forEach(([x, y], i) => (i ? g.lineTo(PX(x), PZ(y)) : g.moveTo(PX(x), PZ(y)))); g.stroke(); }
     for (const m of marks) { g.fillStyle = m.c; g.beginPath(); g.arc(PX(m.x), PZ(m.z), 4, 0, 7); g.fill(); }
     g.restore();

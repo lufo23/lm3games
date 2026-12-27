@@ -27,6 +27,8 @@ export interface City {
 }
 
 const PI = Math.PI;
+/** Punto del malecón donde se juntan los motorizados. */
+export const PIQUES = { x: -100, z: 11 };
 const AFICHES: [string, string, string, string][] = [['GRAN CUMBIÓN', '#17101f', '#d6ff3f', 'Este sábado, hasta que salga el sol'], ['LOS SABROSOS DEL CERRO', '#ff2e88', '#ffffff', 'Entrada: un sol y una sonrisa'], ['POLLADA BAILABLE', '#ffd23f', '#c4005a', 'Pro techo de mi tía'], ['TOÑO Y SU TECLADO', '#5b1fd0', '#35d6ff', 'Gira mundial en Lima Este'], ['SE HACEN MUDANZAS', '#1f8a4c', '#ffffff', 'También de sentimientos']];
 
 export function buildCity(scene: THREE.Scene): City {
@@ -64,12 +66,7 @@ export function buildCity(scene: THREE.Scene): City {
     for (let i = -5; i <= 5; i++) if (i % 2) g.box(0.95, 0.06, 0.7, i * 1.03, -0.04, 0, '#ffd23f', { r: 0.02 });
   });
   // Rampas: tablas de obra sobre un montículo
-  for (const b of RAMPS) g.at(b.x, b.z, b.ns ? 0 : PI / 2, () => {
-    const L = Math.hypot(RAMP.l, RAMP.h), a = Math.atan2(RAMP.h, RAMP.l), y = RAMP.h / 2 - 0.16;
-    for (const s of [-1, 1]) for (let k = 0; k < 5; k++) g.box(0.48, 0.09, L, -1 + k * 0.5, y, (s * RAMP.l) / 2, ['#e0a55c', '#d8302a', '#f7f2e6', '#d8302a', '#e0a55c'][k], { rx: s * a });
-    const t = new THREE.Shape([new THREE.Vector2(-RAMP.l, 0), new THREE.Vector2(RAMP.l, 0), new THREE.Vector2(0, RAMP.h - 0.06)]), e = new THREE.ExtrudeGeometry(t, { depth: 2.2, bevelEnabled: false }); e.rotateY(PI / 2); g.add(e, '#8f6a46', -1.1, -0.12, 0);
-    for (const x of [-1.32, 1.32]) for (const z of [-RAMP.l + 0.3, RAMP.l - 0.3]) { g.cyl(0.04, 0.04, 0.9, x, -0.12, z, '#ffffff', { seg: 6 }); g.box(0.2, 0.24, 0.05, x, 0.55, z, '#ff7a2b'); }
-  }, 0);
+  for (const b of RAMPS) rampa(g, b.x, b.z, b.ns ? 0 : PI / 2);
   for (const [x, z, q] of HOLES) for (const [k, y, c] of [[1.3, -0.108, '#4a4d53'], [1, -0.102, '#26282c'], [0.62, -0.097, '#6d4f36']] as const) {
     const n = 11, sh = new THREE.Shape(); for (let i = 0; i <= n; i++) { const a = (i % n) / n * PI * 2, R = q * k * (0.86 + 0.2 * Math.sin((i % n) * 2.3 + x)); if (i) sh.lineTo(Math.cos(a) * R, Math.sin(a) * R); else sh.moveTo(Math.cos(a) * R, Math.sin(a) * R); }
     const f = new THREE.ShapeGeometry(sh); f.rotateX(-PI / 2); g.add(f, c, x, y, z);
@@ -84,7 +81,7 @@ export function buildCity(scene: THREE.Scene): City {
   g.add(sand, '#f3dca6', -126, -1.5, 0, { mat: 'grass', tex: 9 });
   for (const s of [-1, 1]) g.box(3, 1.4, 280, -112.5, -1.45, s * 311, '#c7b08a');
   // Límites invisibles de la ciudad
-  for (const z of [Z0 - 5.4, Z1 + 5.4]) g.block(WX + 40, 6, 1, MX, 0, z, false); g.block(1, 6, WZ + 20, X1 + 5.4, 0, 0, false); g.block(0.4, 1.2, WZ + 20, -112.6, 0, 0, false);
+  for (const z of [Z0 - 5.4, Z1 + 5.4]) g.block(WX + 40, 60, 1, MX, 0, z, false); g.block(1, 60, WZ + 20, X1 + 5.4, 0, 0, false); g.block(0.4, 1.2, WZ + 20, -112.6, 0, 0, false);
   ovalo(g, (t, bg, fg, w, h, x, y, z, ry, sub) => ovalSigns.push([t, bg, fg, w, h, x, y, z, ry, sub]));
   group.add(g.build()); colliders.push(...g.colliders);
 
@@ -94,6 +91,12 @@ export function buildCity(scene: THREE.Scene): City {
     for (let z = z0; z < z1; z += 2.5) b.cyl(0.045, 0.045, 1, -112.5, 0, z, '#f7f5ee', { seg: 6 }); for (const y of [0.55, 0.98]) b.box(0.07, 0.06, z1 - z0, -112.5, y, (z0 + z1) / 2, '#f7f5ee');
     for (const t of [-24, -10, 4, 18]) b.at(-109.8, cz + t, cz + t, () => palm(b, 6.2 + r() * 1.4)); for (const t of [-17, 11]) b.at(-109.4, cz + t, PI / 2, () => bench(b));
     for (let i = 0; i < 4; i++) { const z = cz - 24 + i * 16, x = -121 - (i % 3) * 2.5, c = ['#ff6b5e', '#ffcf4a', '#3fb0d8'][(i + cells.length) % 3], y = (x + 126) * 0.09 - 1.5; b.cyl(0.04, 0.04, 2.2, x, y, z, '#ffffff', { seg: 6 }); b.cyl(0.05, 1.5, 0.55, x, y + 2, z, c, { seg: 10 }); b.box(0.8, 0.06, 1.9, x + 1.4, y + 0.24, z + 0.4, i % 2 ? '#ffffff' : c, { ry: 0.2 }); }
+  });
+
+  // Bajada a la Costa Verde: el letrero de los piques
+  cell(PIQUES.x - 6, PIQUES.z, (b) => {
+    for (const k of [-3.2, 3.2]) { b.cyl(0.12, 0.16, 4.6, -106.6, 0, PIQUES.z + k, '#17101f', { seg: 8, solid: true, cam: false }); b.ball(0.24, -106.6, 4.75, PIQUES.z + k, '#fff6da', { mat: 'glow', seg: 8 }); }
+    sign('PIQUES', '#17101f', '#d6ff3f', 6.2, 1.7, -106.5, 3.6, PIQUES.z, PI / 2, 'Bajada a la Costa Verde'); b.box(0.12, 1.8, 6.3, -106.65, 2.7, PIQUES.z, '#ff2e88'); for (let i = 0; i < 12; i++) b.box(0.9, 0.02, 0.9, -102.9 - (i % 2) * 0.9, 0.012, PIQUES.z - 5 + i * 0.9, i % 2 ? '#17101f' : '#ffffff');
   });
 
   // ---------- Piezas ----------
@@ -162,13 +165,13 @@ export function buildCity(scene: THREE.Scene): City {
     },
     '0,-64': (b) => {
       yard(b, 0, -64); house(b, -9, -73.5, PI, 4); house(b, 13, -73.5, PI, 1); for (const [x, z] of [[0, -64.5], [-19, -65], [19, -65]]) tree(x, z);
-      b.at(-13, -51.6, 0, () => torreGris(b, 16, 34, 14)); sign('BANCO DEL INTERÉS', '#2f5fb8', '#ff8a2b', 9, 1.3, -13, 5.2, -43.6, 0, 'El interés es todo suyo'); b.box(9.3, 1.5, 0.3, -13, 4.45, -43.9, '#20386b');
-      b.tower(13, 24, 13, 3.4, 3.6, -51, '#c9b8a6', 3); b.box(13.4, 3.8, 13.4, 3.4, 0, -51, '#5a3a34', { solid: true }); b.box(13.6, 0.5, 13.6, 3.4, 27.6, -51, '#c98a5e'); for (let i = 1; i < 8; i++) b.box(13.3, 0.4, 13.3, 3.4, 3.4 + i * 3, -51, '#c98a5e'); b.box(11, 2.4, 0.1, 3.4, 0.4, -44.25, '#ffdca2', { mat: 'glow' }); sign('PAYASO BURGER', '#d3122a', '#ffd23f', 9, 1.2, 3.4, 3.4, -44.1, 0, 'Cajita triste'); shop(b, 17, -50.4, 0, 12, 2, '#f1e7d6', '#1f8a4c', 'CAFÉ LA ESPERA', '#1f4a3a', '#ffe7a0', 'Con enchufe');
+      b.at(-13, -51.6, 0, () => torreGris(b, 16, 34, 14)); sign('BANCO DEL INTERÉS', '#5a2a82', '#d6ff3f', 9, 1.3, -13, 5.2, -43.6, 0, 'El interés es todo suyo'); b.box(9.3, 1.5, 0.3, -13, 4.45, -43.9, '#33184c');
+      b.tower(13, 24, 13, 3.4, 3.6, -51, '#c9b8a6', 3); b.box(13.4, 3.8, 13.4, 3.4, 0, -51, '#5a3a34', { solid: true }); b.box(13.6, 0.5, 13.6, 3.4, 27.6, -51, '#c98a5e'); for (let i = 1; i < 8; i++) b.box(13.3, 0.4, 13.3, 3.4, 3.4 + i * 3, -51, '#c98a5e'); b.box(11, 2.4, 0.1, 3.4, 0.4, -44.25, '#ffdca2', { mat: 'glow' }); sign('PAYASO TRISTE BURGER', '#1f5f8a', '#ffb3d4', 9, 1.2, 3.4, 3.4, -44.1, 0, 'Cajita triste'); shop(b, 17, -50.4, 0, 12, 2, '#f1e7d6', '#1f8a4c', 'CAFÉ LA ESPERA', '#1f4a3a', '#ffe7a0', 'Con enchufe');
     },
     '-64,0': (b) => { yard(b, -64, 0); house(b, -54.5, -8.5, PI / 2, 0); house(b, -54.5, 13, PI / 2, 4); house(b, -73.5, -13, -PI / 2, 2); house(b, -73.5, 8.5, -PI / 2, 5); for (const [x, z] of [[-64, 0], [-64, 18], [-64, -18], [-46, 2]]) tree(x, z); },
     '0,0': (b) => { parqueKennedy(b, sign, tree, bench, chicken); kiosk(b, sign); },
     '-64,64': (b) => {
-    shop(b, -48, 50, Math.PI / 2, 15, 2, '#bfe4ee', '#1f86b5', 'LM3 POOL', '#0d5d8a', '#ffffff', 'Piscinas y equipos'); shop(b, -48, 66, Math.PI / 2, 14, 3, '#f3e3c4', '#d8433a', 'CEVICHERÍA', '#0f6f8f', '#ffffff', 'El Puerto'); shop(b, -48, 81, Math.PI / 2, 12, 2, '#eab0a0', '#8d5bc1', 'TALLER EL TÍO', '#1b1f26', '#ffcf4a', 'Motos y parches');
+    shop(b, -48, 50, Math.PI / 2, 15, 2, '#bfe4ee', '#1f86b5', 'LM3 POOL', '#0d5d8a', '#ffffff', 'Piscinas y equipos'); shop(b, -48, 66, Math.PI / 2, 14, 3, '#f3e3c4', '#d8433a', 'CEVICHERÍA', '#0f6f8f', '#ffffff', 'El Puerto Seco'); shop(b, -48, 81, Math.PI / 2, 12, 2, '#eab0a0', '#8d5bc1', 'TALLER EL TÍO', '#1b1f26', '#ffcf4a', 'Motos y parches');
     b.tower(16, 25, 18, -78, 0, 53, '#f4e6cf', 3.1, true); b.tower(16, 31, 18, -78, 0, 76, '#cfe0ea', 3.1, true); for (const [z, h] of [[53, 25], [76, 31]]) { b.box(16.4, 0.6, 18.4, -78, h, z, '#ffffff'); b.box(16.6, 3.2, 18.6, -78, 0, z, '#8f7a66'); for (let i = 1; i < h / 3.1 - 1; i++) b.box(1.3, 0.9, 14, -86.4, i * 3.1 + 0.4, z, '#ffffff'); }
     b.floor(12, 45, -63, 0.01, 64, '#7cc054', { mat: 'grass', tex: 6 }); for (const z of [46, 56, 66, 76, 85]) tree(-62, z);
     // Muestra de piscina frente a LM3 Pool
@@ -181,8 +184,8 @@ export function buildCity(scene: THREE.Scene): City {
     '0,128': (b, x, z) => { b.floor(46, 46, x, 0.008, z, '#cdb07c', { mat: 'grass', tex: 6 }); b.at(x, z - 3, 0, () => huaca(b)); for (const s of [-1, 1]) for (let i = 0; i < 16; i++) { b.box(0.08, 1, 0.08, x - 22 + i * 2.93, 0, z + s * 22, '#6d4f36'); } for (const s of [-1, 1]) b.box(44, 0.06, 0.06, x, 0.85, z + s * 22, '#6d4f36'); sign('HUACA JULIANITA', '#5a3a20', '#ffe1a8', 7, 1.3, x + 9, 2.2, z + 22.1, 0, 'Más antigua que tu deuda'); b.box(7.2, 0.12, 0.1, x + 9, 1.45, z + 22, '#5a3a20'); for (const q of [6, 12]) b.box(0.16, 1.6, 0.16, x + q, 0, z + 22, '#5a3a20'); },
     // Surquillo: la cuadra de comida
     '64,-64': (b) => {
-    shop(b, 48.5, -48, 0, 13, 2, '#f0d2b0', '#2f8f74', 'CHIFA DRAGÓN GORDO', '#a3161c', '#ffd23f'); shop(b, 62.6, -48, 0, 14, 3, '#e9836a', '#d8433a', 'DOÑA GRASA BURGER', '#ffcf2e', '#7a1d12'); shop(b, 77.8, -48, 0, 15, 2, '#cfe2e6', '#2f7fd1', 'FARMA FELIZ', '#ffffff', '#1f8a4c');
-    shop(b, 52, -80, Math.PI, 16, 3, '#f2c25e', '#e4573d', 'BODEGA DOÑA LUCHA', '#d8433a', '#ffffff'); shop(b, 73, -80, Math.PI, 18, 4, '#b7cfa4', '#574c74', 'EL POLLO BRAVO', '#7a1d12', '#ffd23f', 'Pollos a la brasa');
+    shop(b, 48.5, -48, 0, 13, 2, '#f0d2b0', '#2f8f74', 'CHIFA DRAGÓN GORDO', '#a3161c', '#ffd23f'); shop(b, 62.6, -48, 0, 14, 3, '#e9836a', '#d8433a', 'DOÑA GRASA BURGER', '#ffcf2e', '#7a1d12'); shop(b, 77.8, -48, 0, 15, 2, '#cfe2e6', '#2f7fd1', 'BOTICA ME DUELE TODO', '#ffffff', '#1f8a4c');
+    shop(b, 52, -80, Math.PI, 16, 3, '#f2c25e', '#e4573d', 'BODEGA DOÑA LUCHA', '#d8433a', '#ffffff'); shop(b, 73, -80, Math.PI, 18, 4, '#b7cfa4', '#574c74', 'EL POLLO RENEGÓN', '#7a1d12', '#ffd23f', 'Pollos a la brasa');
     b.floor(45, 17, 64, 0.01, -64, '#a9a59c', { mat: 'asphalt', tex: 8 }); for (let i = 0; i < 5; i++) parkedCar(b, 47 + i * 8, -64, i % 2 ? 0.0 : Math.PI, (['sedan', 'van', 'suv', 'hatch', 'sedan'] as CarType[])[i], ['#c9ced2', '#ffffff', '#27424f', '#e9a13b', '#8d2f2f'][i], 0);
     },
     // San Isidro: torres
@@ -208,15 +211,15 @@ export function buildCity(scene: THREE.Scene): City {
     // Gamarra: galerías
     '128,-64': (b, x, z) => {
       shop(b, x - 14.8, z + 14.6, 0, 14, 3, '#ffd98a', '#ff7a2b', 'JUGUERÍA VITAMÍNICA', '#ff7a2b', '#ffffff', 'Con yapa');
-      gal(b, x - 12.7, z - 7, PI / 2, 27, 16, 6, '#d9e4ea', [['GALERÍA EL REY', '#5b1fd0', '#ffd23f'], ['JEANS A S/ 20', '#17101f', '#d6ff3f'], ['MEDIAS X MAYOR', '#ff2e88', '#ffffff']]); gal(b, x + 12.7, z - 10.4, -PI / 2, 20.6, 16, 5, '#f3d2dc', [['MUNDO POLO', '#d3122a', '#ffffff'], ['SE ESTAMPA TODO', '#ffd23f', '#17101f'], ['2 POR 1', '#35d6ff', '#17101f']]); gal(b, x + 12.7, z + 10.4, -PI / 2, 20.6, 16, 7, '#ffe2c4', [['TODO A 10', '#ff2e88', '#d6ff3f'], ['CASI TODO', '#17101f', '#ffffff']]);
-      jiron(b, x, z, sign, 0); sign('TELAS DON HILO', '#1f8a4c', '#ffffff', 11, 1.3, x + 12.7, 5.4, z + 20.95, 0, 'Por metro o por cariño'); sign('BUZOS Y MÁS BUZOS', '#ff7a2b', '#ffffff', 11, 1.3, x + 12.7, 5.4, z - 20.95, PI); sign('GALERÍA EL REY', '#5b1fd0', '#ffd23f', 11, 1.3, x - 12.7, 5.4, z - 20.75, PI, 'Seis pisos sin ascensor'); sign('REMATE FINAL N° 47', '#d3122a', '#ffffff', 13, 1.5, x + 20.95, 5.6, z + 10, PI / 2, 'Ahora sí el último');
+      gal(b, x - 12.7, z - 7, PI / 2, 27, 16, 6, '#d9e4ea', [['GALERÍA EL REYCITO', '#5b1fd0', '#ffd23f'], ['JEANS A S/ 20', '#17101f', '#d6ff3f'], ['MEDIAS X MAYOR', '#ff2e88', '#ffffff']]); gal(b, x + 12.7, z - 10.4, -PI / 2, 20.6, 16, 5, '#f3d2dc', [['MUNDO POLO', '#d3122a', '#ffffff'], ['SE ESTAMPA TODO', '#ffd23f', '#17101f'], ['2 POR 1', '#35d6ff', '#17101f']]); gal(b, x + 12.7, z + 10.4, -PI / 2, 20.6, 16, 7, '#ffe2c4', [['TODO A 10', '#ff2e88', '#d6ff3f'], ['CASI TODO', '#17101f', '#ffffff']]);
+      jiron(b, x, z, sign, 0); sign('TELAS DON HILO', '#1f8a4c', '#ffffff', 11, 1.3, x + 12.7, 5.4, z + 20.95, 0, 'Por metro o por cariño'); sign('BUZOS Y MÁS BUZOS', '#ff7a2b', '#ffffff', 11, 1.3, x + 12.7, 5.4, z - 20.95, PI); sign('GALERÍA EL REYCITO', '#5b1fd0', '#ffd23f', 11, 1.3, x - 12.7, 5.4, z - 20.75, PI, 'Seis pisos sin ascensor'); sign('REMATE FINAL N° 47', '#d3122a', '#ffffff', 13, 1.5, x + 20.95, 5.6, z + 10, PI / 2, 'Ahora sí el último');
     },
     '192,-64': (b, x, z) => {
-      ([[-1, 1, 5, '#cfeadb', [['PLAZA DEL JEAN', '#2f5fb8', '#ffffff'], ['OFERTA', '#ffd23f', '#d3122a']]], [-1, -1, 7, '#fff0cf', [['CHOMPAS LA ABUELA', '#8a2f5a', '#ffffff'], ['ABRIGAN DE VERDAD', '#17101f', '#d6ff3f']]], [1, 1, 6, '#f3d2dc', [['ZAPATILLAS FLASH', '#17101f', '#35d6ff'], ['TALLA ÚNICA', '#ff2e88', '#ffffff']]], [1, -1, 4, '#e6dcff', [['PIJAMAS ELEGANTES', '#5b1fd0', '#ffffff'], ['PARA SALIR', '#ff7a2b', '#ffffff']]]] as [number, number, number, string, [string, string, string][]][]).forEach(([e, s, f, c, n]) => { gal(b, x + e * 12.7, z + s * 10.4, (-e * PI) / 2, 20.6, 16, f, c, n); sign(n[0][0], n[0][1], n[0][2], 11, 1.3, x + e * 12.7, 5.4, z + s * 20.95, s > 0 ? 0 : PI); });
+      ([[-1, 1, 5, '#cfeadb', [['EL JEAN PERDIDO', '#2f5fb8', '#ffffff'], ['OFERTA', '#ffd23f', '#d3122a']]], [-1, -1, 7, '#fff0cf', [['CHOMPAS LA ABUELA', '#8a2f5a', '#ffffff'], ['ABRIGAN DE VERDAD', '#17101f', '#d6ff3f']]], [1, 1, 6, '#f3d2dc', [['ZAPATILLAS FLASH', '#17101f', '#35d6ff'], ['TALLA ÚNICA', '#ff2e88', '#ffffff']]], [1, -1, 4, '#e6dcff', [['PIJAMAS ELEGANTES', '#5b1fd0', '#ffffff'], ['PARA SALIR', '#ff7a2b', '#ffffff']]]] as [number, number, number, string, [string, string, string][]][]).forEach(([e, s, f, c, n]) => { gal(b, x + e * 12.7, z + s * 10.4, (-e * PI) / 2, 20.6, 16, f, c, n); sign(n[0][0], n[0][1], n[0][2], 11, 1.3, x + e * 12.7, 5.4, z + s * 20.95, s > 0 ? 0 : PI); });
       jiron(b, x, z, sign, 5); sign('GALERÍA LA ÑATA', '#d3122a', '#ffd23f', 13, 1.5, x - 20.95, 5.6, z - 10, -PI / 2, 'La original'); sign('BOTONES Y CIERRES', '#1f8a4c', '#ffd23f', 13, 1.5, x - 20.95, 5.6, z + 10, -PI / 2);
     },
     // Centro de Lima: casonas, plaza y catedral
-    '128,0': (b, x, z) => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#c9604f', '#5a3320', 'SANGUCHES EL VIRREY', '#5a1f1a', '#ffd23f', 'Desde ayer'); centro(b, x, z, 1, [['NOTARÍA AL PASO', '#17101f', '#ffffff'], ['EMOLIENTE', '#1f8a4c', '#ffffff'], ['LIBRERÍA EL SELLO', '#2f5fb8', '#ffffff']], 14); },
+    '128,0': (b, x, z) => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#c9604f', '#5a3320', 'SÁNGUCHES EL EXVIRREY', '#5a1f1a', '#ffd23f', 'Desde ayer'); centro(b, x, z, 1, [['NOTARÍA AL PASO', '#17101f', '#ffffff'], ['EMOLIENTE', '#1f8a4c', '#ffffff'], ['LIBRERÍA EL SELLO', '#2f5fb8', '#ffffff']], 14); },
     '128,64': (b, x, z) => { centro(b, x, z, 4, [['TRÁMITES RAPIDÍSIMOS', '#d3122a', '#ffffff'], ['PELUQUERÍA GLAMUR', '#ff2e88', '#ffffff'], ['ÓPTICA VEO VEO', '#2f5fb8', '#ffffff']]); },
     '192,64': (b, x, z) => { centro(b, x, z, 2, [['CINE DE LOS AÑOS', '#17101f', '#ffd23f'], ['BILLAR EL TACO', '#1f8a4c', '#ffffff'], ['SOMBREROS PEPE', '#5a3320', '#ffffff']]); },
     '192,0': (b, x, z) => {
@@ -230,7 +233,7 @@ export function buildCity(scene: THREE.Scene): City {
     '256,-64': (b, x, z) => { barrio(b, x, z, 6, () => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#f29bb8', '#d8433a', 'BROASTER EL CERRITO', '#d3122a', '#ffffff', 'Crocante con ají'); return 14; }); },
     '256,64': (b, x, z) => { barrio(b, x, z, 10, () => { shop(b, x - 15, z + 14.6, 0, 14, 2, '#a9cf7a', '#5b1fd0', 'PICARONES DOÑA POCHA', '#5b1fd0', '#ffd23f', 'Miel sin límite'); return 14; }); },
   };
-  const estadio2 = (b: Builder, x: number, z: number) => { b.at(x, z, 0, () => estadio(b)); sign('ESTADIO DE LA CUADRA', '#17101f', '#ffd23f', 16, 1.8, x, 5.2, z + 21.05, 0, 'Hoy: solteros contra casados'); sign('ESTADIO DE LA CUADRA', '#17101f', '#ffd23f', 16, 1.8, x, 5.2, z - 21.05, PI); };
+  const estadio2 = (b: Builder, x: number, z: number) => { b.at(x, z, 0, () => estadio(b)); for (const [a, c, ry] of [[0, 1, 0], [0, -1, PI], [1, 0, PI / 2], [-1, 0, -PI / 2]] as const) { sign('ESTADIO ALEJANDRO VILLANUEVA', '#12295f', '#ffffff', 18, 2.2, x + a * 21.32 - 3 * c, 5.7, z + c * 21.32, ry, c ? 'Matute, La Victoria' : undefined); if (c) sign('MATUTE', '#ffffff', '#12295f', 7, 1.7, x + 13.6 * c, 5.7, z + c * 21.34, ry); }; };
 
   for (const cx of BX) for (const cz of BZ) cell(cx, cz, (b) => {
     plan[cx + ',' + cz](b, cx, cz); if (cx === 0 && cz === 0) for (const q of ovalSigns) sign(...q); const D = district(cx, cz), popular = cx >= 128 || cz === -128 && cx === 64, puestos = D === 'Gamarra' || D === 'La Victoria' || D === 'Rímac';
@@ -293,7 +296,17 @@ export function buildCity(scene: THREE.Scene): City {
   };
 }
 
-function bench(b: Builder) { for (let i = 0; i < 3; i++) b.box(1.7, 0.05, 0.13, 0, 0.44, -0.16 + i * 0.16, '#b5713f'); for (let i = 0; i < 2; i++) b.box(1.7, 0.13, 0.05, 0, 0.6 + i * 0.19, -0.27, '#b5713f'); for (const k of [-0.7, 0.7]) { b.box(0.07, 0.44, 0.46, k, 0, -0.02, '#2f4a47'); b.box(0.07, 0.5, 0.05, k, 0.4, -0.3, '#2f4a47'); } b.block(1.7, 0.9, 0.6, 0, 0, 0, false); }
+/** Rampa de tablas sobre un montículo. */
+export function rampa(g: Builder, x: number, z: number, ry: number) {
+  g.at(x, z, ry, () => {
+    const L = Math.hypot(RAMP.l, RAMP.h), a = Math.atan2(RAMP.h, RAMP.l), y = RAMP.h / 2 - 0.16;
+    for (const s of [-1, 1]) for (let k = 0; k < 5; k++) g.box(0.48, 0.09, L, -1 + k * 0.5, y, (s * RAMP.l) / 2, ['#e0a55c', '#d8302a', '#f7f2e6', '#d8302a', '#e0a55c'][k], { rx: s * a });
+    const t = new THREE.Shape([new THREE.Vector2(-RAMP.l, 0), new THREE.Vector2(RAMP.l, 0), new THREE.Vector2(0, RAMP.h - 0.06)]), e = new THREE.ExtrudeGeometry(t, { depth: 2.2, bevelEnabled: false }); e.rotateY(PI / 2); g.add(e, '#8f6a46', -1.1, -0.12, 0);
+    for (const x of [-1.32, 1.32]) for (const z of [-RAMP.l + 0.3, RAMP.l - 0.3]) { g.cyl(0.04, 0.04, 0.9, x, -0.12, z, '#ffffff', { seg: 6 }); g.box(0.2, 0.24, 0.05, x, 0.55, z, '#ff7a2b'); }
+  });
+}
+
+export function bench(b: Builder) { for (let i = 0; i < 3; i++) b.box(1.7, 0.05, 0.13, 0, 0.44, -0.16 + i * 0.16, '#b5713f'); for (let i = 0; i < 2; i++) b.box(1.7, 0.13, 0.05, 0, 0.6 + i * 0.19, -0.27, '#b5713f'); for (const k of [-0.7, 0.7]) { b.box(0.07, 0.44, 0.46, k, 0, -0.02, '#2f4a47'); b.box(0.07, 0.5, 0.05, k, 0.4, -0.3, '#2f4a47'); } b.block(1.7, 0.9, 0.6, 0, 0, 0, false); }
 
 function chicken(b: Builder) {
   const G = '#e0912b', o = { mat: 'gloss' as const };

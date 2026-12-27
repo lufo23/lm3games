@@ -33,7 +33,7 @@ function mototaxi(c: string, roof: string): Kind {
   const l = [ball(0.1, 0.1, 0.06, 0, 0.92, 0.98, '#fff6da')]; for (const k of [1, -1]) l.push(box(0.14, 0.12, 0.04, k * 0.5, 0.6, -1.24, '#d8202a')); return { solid: join(p), lights: join(l), L: 2.6, W: 1.35, H: 1.85, cruise: 7.5, side: 0.9, type: 'mototaxi' };
 }
 /** Repartidor de otra app (marcas inventadas): mismo apuro, otro color. */
-function rival(level: number, moto: string, app: string, ink: string): Kind {
+export function rival(level: number, moto: string, app: string, ink: string): Kind {
   const m = stillMoto(level, moto), S = '#b57b50', J = '#33415e', p = [m.solid];
   p.push(ball(0.19, 0.31, 0.15, 0, 1.2, -0.16, app, 0.22), ball(0.17, 0.13, 0.17, 0, 0.93, -0.28, J), ball(0.12, 0.15, 0.13, 0, 1.6, -0.02, S), ball(0.17, 0.15, 0.18, 0, 1.66, -0.04, app), box(0.46, 0.48, 0.42, 0, 1.24, -0.55, app), box(0.47, 0.09, 0.43, 0, 1.24, -0.55, ink), box(0.24, 0.18, 0.01, 0, 1.36, -0.765, ink));
   for (const k of [1, -1]) p.push(limb([k * 0.19, 1.38, -0.12], [k * 0.27, 1.14, 0.06], 0.052, app), limb([k * 0.27, 1.14, 0.06], [k * 0.31, 1.03, 0.25], 0.045, S), limb([k * 0.1, 0.92, -0.26], [k * 0.17, 0.82, 0.12], 0.075, J), limb([k * 0.17, 0.82, 0.12], [k * 0.16, 0.4, -0.02], 0.06, J), box(0.1, 0.09, 0.24, k * 0.16, 0.34, 0.03, '#f2f2f2'));

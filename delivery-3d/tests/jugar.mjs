@@ -1,6 +1,6 @@
 // Un robot juega turnos completos: recoge, maneja, entrega, conversa con clientes y policías y compra en el taller.
 // Uso: npm run build && npm test -- [días] [legal|tramposo|acrobata] [carpeta de capturas]   (necesita playwright)
-// Con "paseo" en lugar del estilo, recorre los 4 lugares en Manejar libre.
+// Con "paseo" en lugar del estilo, recorre los 6 lugares en Manejar libre.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -46,7 +46,7 @@ let n = 0; const seen = new Set(), snap = async (k) => { if (!shots || seen.has(
 try {
   if (style === 'paseo') {
     await p.click('.title .alt');
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const r = await p.evaluate((i) => { const g = toque.game, t0 = bot.t, c = g.save.cash; if (!g.offerEl) g.action(); const b = g.offerEl.querySelectorAll('button')[i], name = b.textContent; b.click(); while (g.dest && bot.t - t0 < 240) { if (g.state !== 'ride' || g.order || g.offers.length) throw Error('El paseo se interrumpió: ' + g.state); bot.run(1); } return { name, ok: !g.dest, s: Math.round(bot.t - t0), cash: g.save.cash - c, hour: g.hour }; }, i);
       console.log(`paseo: ${r.name}, ${r.s} s, dinero ${r.cash.toFixed(1)}, turno en ${r.hour} h`); if (!r.ok || r.hour !== 12) throw Error('No llegó a ' + r.name); await snap('lugar' + i);
     }

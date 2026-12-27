@@ -34,6 +34,9 @@ export class Police {
     }
   }
 
+  /** Un patrullero suelto, para los piques. */
+  spare() { const u = this.units[this.units.length - 1].mesh.clone(); u.visible = true; u.traverse((o) => { o.visible = true; }); return u; }
+
   /** Reparte los patrulleros en cruces distintos, a entre 45 y 150 m de (ax, az). */
   post(count: number, ax: number, az: number) {
     const used: [number, number][] = []; this.units.forEach((u, k) => { if (u === this.chaser) return; if (k >= count) { this.hide(u); return; } const q = this.free(ax, az, used); used.push(q); this.station(u, q); });

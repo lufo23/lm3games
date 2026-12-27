@@ -29,6 +29,13 @@ Simulador cómico de delivery en moto por una ciudad peruana de caricatura. El n
 - Manejo (`src/actors/moto.ts`): arranque y freno más fuertes, se planta antes de retroceder, curvas más cerradas, turbo. "Con ayuda" equilibra el caballito y perdona caídas chuecas; "Libre" no.
 - 13 piruetas en `LIST` de `src/game/tricks.ts`, con multiplicador hasta x10 y rangos.
 
+## Prueba 5: piques en la Costa Verde
+
+- **Piques** (`src/game/piques.ts`, `src/world/costa.ts` y `costaVerde.ts`): se baja desde el malecón (letrero PIQUES). 900 m contra 3 motorizados, con tránsito, derrumbes y rampas. Tres grupos: Novatos (S/ 5), Bravos (S/ 10) y Leyendas (S/ 20). El primero se lleva el pozo de 4, el segundo recupera su apuesta. Cada grupo apuesta hasta que le ganas; vuelve a apostar al día siguiente. Los combos dan turbo y el patrullero barre al último.
+- **Valla del cerro**: desde el mirador, con vuelo y un brinco, se pasa la baranda y se baja rebotando por los techos (pirueta 14, "Vuelo del cerro").
+- **Estadio Alejandro Villanueva, Matute**, sin escudo del club.
+- **Marcas**: todos los locales llevan nombre inventado; LM3 Pool es la única marca real, de Lufo.
+
 ## Prueba 4.1: repartir o manejar libre
 
 - Inicio con dos opciones: **Repartir** y **Manejar libre**. Se cambia de una a otra desde Pausa o desde el panel del juego; dejar un pedido por esta vía no castiga.

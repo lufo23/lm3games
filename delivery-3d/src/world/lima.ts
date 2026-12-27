@@ -69,11 +69,23 @@ export function grifo(b: Builder, put: ReturnType<typeof localSign>) {
   put('PETRO-CARO', '#1f8a4c', '#ffffff', 9, 0.85, 0, 5.45, 7.14, 'Sube solita'); b.box(0.4, 6, 0.4, -18, 0, 8, '#ffffff', { solid: true, cam: false }); put('90 OCT  S/ UYUYUY', '#17101f', '#d6ff3f', 4.4, 1.2, -18, 5.4, 8.3);
 }
 
-/** Tribuna y torres de luz. */
+/** Estadio de La Victoria: tribunas azules y blancas, muro de concreto pintado y cuatro torres de luz. */
 export function estadio(b: Builder) {
-  for (let i = 0; i < 6; i++) { const w = 40 - i * 3.6, d = 40 - i * 3.6; for (const [x, z, a, c] of [[0, d / 2, w, 0], [0, -d / 2, w, 0], [w / 2, 0, d, 1], [-w / 2, 0, d, 1]] as const) b.box(c ? 1.8 : a, 7.5 - i * 1.2, c ? a : 1.8, x, 0, z, i % 2 ? '#1d49a5' : '#d3122a'); }
-  b.block(42, 8, 42, 0, 0, 0); b.floor(20, 20, 0, 0.05, 0, '#5fae4b', { mat: 'grass', tex: 5 }); for (const x of [-20, 20]) for (const z of [-20, 20]) { b.cyl(0.2, 0.35, 15, x, 0, z, '#c9ced2', { seg: 8 }); b.box(3, 1.8, 0.4, x, 14.6, z, '#fff6da', { mat: 'glow', ry: Math.atan2(-x, -z) }); }
+  const A = '#1b3f94', W = '#f3f5f8', N = '#12295f';
+  // Graderías escalonadas; las butacas alternan azul y blanco
+  for (let i = 0; i < 7; i++) { const w = 39 - i * 2.7, h = 8.4 - i * 1.15; for (const [x, z, c] of [[0, w / 2, 0], [0, -w / 2, 0], [w / 2, 0, 1], [-w / 2, 0, 1]] as const) { b.box(c ? 1.4 : w, h, c ? w : 1.4, x, 0, z, '#c3c8d0'); for (let k = 0; k < 9; k++) { const t = -w / 2 + ((k + 0.5) * w) / 9, col = (k + (i >> 1)) % 3 ? A : W; b.box(c ? 0.7 : w / 9 - 0.25, 0.32, c ? w / 9 - 0.25 : 0.7, c ? x : t, h, c ? t : z, col); } } }
+  // Fachada: franjas azules y blancas, pórticos y puertas
+  for (const [x, z, ry] of [[0, 20.6, 0], [20.6, 0, PI2], [0, -20.6, PI2 * 2], [-20.6, 0, -PI2]] as const) b.at(x, z, ry, () => {
+    b.box(41.6, 3.2, 0.5, 0, 0, 0, W); b.box(41.6, 1.1, 0.56, 0, 0, 0, N); b.box(41.8, 3.6, 0.55, 0, 3.9, 0, A); b.box(41.9, 0.3, 0.8, 0, 7.5, 0, W); b.box(41.9, 0.25, 0.7, 0, 3.7, 0, W);
+    for (let k = -4; k <= 4; k++) { b.box(0.7, 8.2, 0.9, k * 5, 0, 0.1, W); if (k % 2) { b.box(2.6, 2.6, 0.1, k * 5 + 2.5, 0, 0.3, N); b.box(0.08, 2.5, 0.06, k * 5 + 2.5, 0, 0.38, W); } }
+    for (let k = 0; k < 8; k++) { b.cyl(0.05, 0.05, 2.6, -17.5 + k * 5, 7.6, 0, '#c9ced2', { seg: 6 }); b.box(1.3, 0.8, 0.04, -16.8 + k * 5, 9.3, 0, k % 2 ? W : A); }
+  });
+  // Techo de la tribuna de occidente
+  b.box(5.6, 0.3, 30, -17.4, 11.6, 0, W); for (const z of [-13, 0, 13]) b.box(0.4, 4.4, 0.4, -19.4, 7.4, z, A);
+  b.block(42, 9, 42, 0, 0, 0); b.floor(19.5, 19.5, 0, 0.05, 0, '#5fae4b', { mat: 'grass', tex: 5 }); b.floor(0.2, 19, 0, 0.07, 0, '#ffffff'); for (const z of [-9, 9]) b.floor(18, 0.2, 0, 0.07, z, '#ffffff');
+  for (const x of [-19, 19]) for (const z of [-19, 19]) { b.cyl(0.25, 0.5, 19, x, 0, z, '#c9ced2', { seg: 8 }); b.at(x, z, Math.atan2(-x, -z), () => { b.box(4.2, 2.6, 0.3, 0, 18.4, 0, N); for (let k = 0; k < 8; k++) b.box(0.8, 0.9, 0.12, -1.5 + (k % 4), 18.6 + (k >> 2) * 1.15, 0.2, '#fff6da', { mat: 'glow' }); }); }
 }
+const PI2 = Math.PI / 2;
 
 export function faro(b: Builder, x: number, z: number) {
   b.cyl(3.4, 3.8, 1, x, 0, z, '#d6d0c4', { seg: 8, solid: true, cam: false }); for (let i = 0; i < 6; i++) b.cyl(1.55 - i * 0.12, 1.67 - i * 0.12, 2.2, x, 1 + i * 2.2, z, i % 2 ? '#2456a8' : '#ffffff', { seg: 18 }); b.cyl(1.5, 1.2, 0.35, x, 14.2, z, '#2456a8', { seg: 18 }); b.cyl(0.75, 0.75, 1.5, x, 14.5, z, '#ffe7a0', { seg: 12, mat: 'glow' }); b.cyl(0.1, 1.05, 0.9, x, 16, z, '#d3122a', { seg: 14 });

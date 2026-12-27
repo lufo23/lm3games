@@ -79,7 +79,10 @@ label{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:12px}in
 
 .offer{right:18px;top:128px;width:min(300px,44vw);display:grid;gap:8px;pointer-events:auto;animation:in .3s}
 @keyframes in{from{transform:translateX(60px);opacity:0}}
-.offer .soft{padding:8px 13px;box-shadow:0 3px 0 #8b7aa3;background:#d9cfe2}.offer .soft b{font-size:15px}.offer.lugares{grid-template-columns:1fr 1fr}.offer.lugares h3{grid-column:1/3}.offer.lugares button{align-content:center;min-height:44px}.offer.lugares button b{font-size:14.500px;line-height:1.1}.offer.lugares button:last-child{background:var(--lime)}.title .sm{font-size:14px;margin-top:-8px}
+.offer .soft{padding:8px 13px;box-shadow:0 3px 0 #8b7aa3;background:#d9cfe2}.offer .soft b{font-size:15px}.offer.lugares{grid-template-columns:1fr 1fr}.touch .offer.lugares button{min-height:40px}.offer.lugares h3{grid-column:1/3}.offer.lugares button{align-content:center;min-height:44px}.offer.lugares button b{font-size:14.500px;line-height:1.1}.offer.lugares button:last-child{background:var(--lime)}.title .sm{font-size:14px;margin-top:-8px}
+.race{left:50%;top:12px;transform:translateX(-50%);display:flex;align-items:baseline;gap:8px;background:var(--panel);border-radius:18px;padding:8px 20px}.race .num{font-size:50px;color:var(--lime)}.race span{font-size:18px}
+.count{left:50%;top:52%;transform:translate(-50%,-50%);font:400 clamp(80px,17vw,150px)/1 var(--big);color:var(--lime);text-shadow:0 6px 0 var(--ink),0 0 26px var(--ink);animation:cnt .85s forwards}@keyframes cnt{from{transform:translate(-50%,-50%) scale(1.8);opacity:0}25%{transform:translate(-50%,-50%);opacity:1}80%{opacity:1}to{opacity:0}}
+.offer.piques button:last-child{background:#d9cfe2;box-shadow:0 3px 0 #8b7aa3}
 .offer h3{font:400 15px var(--big);color:var(--lime);background:var(--panel);border-radius:10px;padding:8px 13px}
 .offer button{background:var(--paper);color:var(--ink);border-radius:14px;padding:10px 13px;text-align:left;display:grid;grid-template-columns:1fr auto;gap:1px 10px;box-shadow:0 4px 0 var(--pink)}
 .offer button b{font-weight:900;font-size:16px}.offer button strong{font:400 18px var(--big);color:#c4005a}.offer button small{grid-column:1/3;font-size:13.500px}
@@ -117,3 +120,4 @@ label{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:12px}in
 @media(max-width:560px){.clock{left:10px;transform:none}.goal{top:120px;width:60vw}.goal b{font-size:14px}.meters{top:208px}.chase{top:186px;left:auto;right:10px;transform:none;max-width:42vw;padding:6px 10px}.chase b{font-size:14px}.toast{top:35%}.splash{top:42%}.combo{left:54%;top:45%}.zone{font-size:22px}.touch .zone{top:33%}}
 @media(max-height:480px) and (min-width:561px){.pads .pz{left:118px;bottom:134px}.toast{top:auto;bottom:14px;max-width:350px}.offer~.toast{top:126px;bottom:auto}.balance{top:62%}.touch .zone{top:36%}}
 @media(prefers-reduced-motion:reduce){.float,.toast,.offer,.m.low,.chase{animation-duration:.01s;animation-iteration-count:1}.float{animation:none}}
+@media(max-width:760px),(max-height:480px){.race{top:8px;padding:5px 14px}.race .num{font-size:36px}.race span{font-size:15px}}@media(max-width:560px){.race{left:10px;transform:none}}@media(max-height:480px) and (min-width:561px){.touch .offer.lugares,.touch .offer.piques{bottom:10px;width:min(330px,40vw);gap:6px}.touch .offer.piques button{padding:5px 11px}}

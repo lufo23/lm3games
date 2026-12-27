@@ -1,5 +1,6 @@
 // El plano de la ciudad: pistas, manzanas, distritos, obstáculos de la pista y rutas del GPS.
 import { rng } from './builder';
+import { COSTA_RAMPS, costaH, costaP, enCosta } from './costa';
 
 export const RX = [-96, -32, 32, 96, 160, 224, 288]; // pistas norte-sur
 export const RZ = [-160, -96, -32, 32, 96, 160]; // pistas este-oeste
@@ -46,8 +47,10 @@ export const RAMPS: Mark[] = [
   { x: 32, z: 8, ns: true }, { x: -96, z: -64, ns: true }, { x: -96, z: 110, ns: true }, { x: -32, z: -74, ns: true }, { x: -32, z: 64, ns: true }, { x: 96, z: 70, ns: true }, { x: 96, z: -60, ns: true }, { x: 224, z: 0, ns: true }, { x: 288, z: -64, ns: true }, { x: 224, z: -128, ns: true },
   { x: 64, z: -32, ns: false }, { x: -14, z: 32, ns: false }, { x: 64, z: 96, ns: false }, { x: 128, z: 32, ns: false }, { x: 192, z: -32, ns: false }, { x: 0, z: -96, ns: false }, { x: 192, z: -160, ns: false }, { x: 64, z: 160, ns: false }, { x: 256, z: 96, ns: false },
 ];
+const CR = COSTA_RAMPS.map(([s, lat]) => { const [x, z] = costaP(s, lat), h = costaH(s); return { x, z, fx: Math.sin(h), fz: Math.cos(h) }; });
 /** Altura de la rampa en ese punto, o 0. */
 export function rampY(x: number, z: number) {
+  if (enCosta(x)) { for (const r of CR) { const dx = x - r.x, dz = z - r.z, l = Math.abs(dx * r.fx + dz * r.fz), w = Math.abs(dx * r.fz - dz * r.fx); if (l < RAMP.l && w < RAMP.w) return RAMP.h * (1 - l / RAMP.l); } return 0; }
   for (const r of RAMPS) { const l = Math.abs(r.ns ? z - r.z : x - r.x), w = Math.abs(r.ns ? x - r.x : z - r.z); if (l < RAMP.l && w < RAMP.w) return RAMP.h * (1 - l / RAMP.l); }
   return 0;
 }
@@ -88,6 +91,16 @@ export function cerroWall(x: number, z: number): { nx: number; nz: number; d: nu
   if (q.gate) return null; const e = -q.d - H; return q.r - T < e ? inn(q.r - T) : out(e);
 }
 function cerroY(x: number, z: number) { const q = lap(x, z); if (q.r < CERRO.top + 0.2) return CERRO.h; if (q.d > CERRO.half + 0.4 && q.u > 0.5 && CERRO.R - q.r < q.d - CERRO.half) return 0; return cerroH(q.u); }
+/** Altura de los techos y la falda del cerro: por ahí se rebota al saltar la valla. */
+export function techoY(x: number, z: number) {
+  const q = lap(x, z), H = CERRO.half, gap = CERRO.pitch - H * 2; if (q.r < CERRO.top + 0.2) return CERRO.h; if (Math.abs(q.d) <= H) return cerroH(q.u);
+  let lo: number, hi: number, t: number;
+  if (q.d > 0) { hi = cerroH(q.u); const low = q.u - TAU > -0.35; lo = low ? cerroH(q.u - TAU) : 0; t = (q.d - H) / (low ? gap : Math.max(0.5, CERRO.R - q.r + q.d - H)); }
+  else { lo = cerroH(q.u); const up = q.u + TAU < CERRO.U + 0.25; hi = up ? cerroH(q.u + TAU) : CERRO.h; t = 1 - (-q.d - H) / (up ? gap : Math.max(0.5, cerroR(q.u) - H - CERRO.top)); }
+  return t < 0.5 ? lo + (hi - lo) * 0.98 : lo + (hi - lo) * 0.55;
+}
+/** Está sobre una casita y no sobre la pista ni el mirador. */
+export const enTecho = (x: number, z: number) => { if (!inCerro(x, z)) return false; const q = lap(x, z); return q.r > CERRO.top + 0.2 && Math.abs(q.d) > CERRO.half && q.u > 0.5; };
 export const inBajada = (x: number, z: number) => Math.abs(x - BAJADA.x) < BAJADA.half && Math.abs(z - BAJADA.z) < BAJADA.w + 0.4;
 export const onPuente = (x: number, z: number) => Math.abs(x - BAJADA.x) < BAJADA.deckW && Math.abs(z - BAJADA.z) < BAJADA.deckL;
 /** Zonas donde el suelo tiene pendiente. */
@@ -103,6 +116,7 @@ function flat(x: number, z: number) {
 }
 /** Altura del suelo. y es la altura de quien pregunta: sirve para saber si va sobre el puente o por debajo. */
 export function groundY(x: number, z: number, y = 0) {
+  if (enCosta(x)) return -0.12;
   if (inCerro(x, z)) return cerroY(x, z);
   if (y > -1 && onPuente(x, z)) return 0.12;
   return inBajada(x, z) ? bajadaY(x) : flat(x, z);
@@ -144,7 +158,7 @@ export function route(ax: number, az: number, bx: number, bz: number): [number, 
   const a = inCerro(ax, az), b = inCerro(bx, bz); if (a && b) return spiral(climb(ax, az), climb(bx, bz));
   // Ya está en la entrada del cerro: que no lo mande de vuelta a la pista
   if (b && ax > CERRO.x - 31 && ax < CERRO.x - 12 && az > CERRO.z - 27 && az < CERRO.z - 3) return [[ax, az], ...spiral(0, climb(bx, bz))];
-  let p = streets(...(a ? GATE : [ax, az]) as Node, ...(b ? GATE : [bx, bz]) as Node); if (a) p = [...spiral(climb(ax, az), 0), DOOR, ...p]; if (b) p = [...p, DOOR, ...spiral(0, climb(bx, bz))];
+  let p = streets(...(a ? GATE : [ax, az]) as Node, ...(b ? GATE : [bx, bz]) as Node); if (a) p = [...(Math.hypot(ax - CERRO.x, az - CERRO.z) < CERRO.top ? [[ax, az], cerroP(CERRO.U + 0.1, CERRO.top - 1.4)] as Node[] : []), ...spiral(climb(ax, az), 0), DOOR, ...p]; if (b) p = [...p, DOOR, ...spiral(0, climb(bx, bz))];
   // Si la ruta pasa por el centro del óvalo, lo rodea
   const { x: ox, z: oz, lane, out } = OVALO;
   if (!a && Math.hypot(ax - ox, az - oz) < out + 2) { // ya está dentro: sigue la vuelta hasta su salida

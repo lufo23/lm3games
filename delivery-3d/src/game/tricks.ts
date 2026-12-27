@@ -17,6 +17,7 @@ export const LIST: { id: string; how: [string, string] }[] = [
   { id: 'Enganche', how: ['Cae de un salto y sal en caballito', 'Cae de un salto y sal en caballito'] },
   { id: '¡Pegadito!', how: ['Pasa rozando un carro, rápido', 'Pasa rozando un carro, rápido'] },
   { id: 'Por encima', how: ['Salta sobre un carro', 'Salta sobre un carro'] },
+  { id: 'Vuelo del cerro', how: ['Arriba del cerro, toma vuelo y salta la baranda', 'Arriba del cerro, toma vuelo y salta la baranda con Truco'] },
 ];
 /** Rango del combo según los soles que vale. */
 export const RANKS: [number, string][] = [[8, '¡Leyenda de Lima!'], [5, '¡Bestial!'], [2.5, '¡Bacán!'], [1, '¡Piola!']];

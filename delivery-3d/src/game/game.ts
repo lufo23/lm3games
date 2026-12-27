@@ -2,8 +2,10 @@
 import * as THREE from 'three';
 import { rng, type Box } from '../world/builder';
 import { windTime } from '../world/materials';
-import { buildCity, KIOSK, lampGlow, type City } from '../world/city';
+import { buildCity, KIOSK, PIQUES, lampGlow, type City } from '../world/city';
 import { BUMPS, district, groundY, hasSignal, HOLES, inCerro, laneAt, onPuente, onRoad, OVALO, pathLen, placeName, RAMPS, route, RX, RZ, signalFor } from '../world/grid';
+import { COSTA, costaH, costaP, enCosta } from '../world/costa';
+import { buildCosta } from '../world/costaVerde';
 import { Sky } from '../world/sky';
 import { Moto, WHEELIE } from '../actors/moto';
 import { Character, HAIRS, randomLook } from '../actors/character';
@@ -14,6 +16,7 @@ import { Pads } from '../ui/touch';
 import { engineSound, setMusicMode, setVolumes, sfx, sirenSound, unlock, voice } from '../ui/audio';
 import { APP, AREPA, BAGS, CLIENTS, COMBI, COMEBACKS, COPS, CROWD, DROPS, EXCUSES, BITE, AREPA_TURBO, FINE, HERO_NAME, HUNGRY, LIVES, LOST, MOTOS, pick, RED_BONUS, RESTS, SHOUTS, soles, STAR_AT, SUSPICION, TICKET, WITNESS, type Client, type Drop, type Food, type Rest } from './data';
 import { LIST, rank, Tricks } from './tricks';
+import { GRUPOS, PICAS, Pique, RETOS, type Grupo } from './piques';
 import { fresh, load, store, type Save } from './state';
 
 type State = 'title' | 'ride' | 'talk' | 'card';
@@ -33,7 +36,9 @@ const PLACES: Place[] = [
   { id: 'kennedy', name: 'Parque Kennedy', x: -7.4, z: 24, r: 7, say: 'Parque Kennedy. Métete al parque a saludar a los gatos: el óvalo está al otro lado.' },
   { id: 'gamarra', name: 'Gamarra', x: 128, z: -37, r: 7, say: 'Gamarra. Entra de frente por el jirón, que la moto pasa.' },
   { id: 'puente', name: 'Puente de los Suspiros', x: -64, z: -104, r: 7, say: 'Puente de los Suspiros. Crúzalo de frente, o entra por el costado y pasa por debajo.' },
-  { id: 'cerro', name: 'Cerro San Cristóbal', x: 257.3, z: 132.6, r: 6, say: 'Llegaste a la cruz del cerro. Toda Lima a tus pies, y ni un pedido en la maleta.' },
+  { id: 'cerro', name: 'Cerro San Cristóbal', x: 257.3, z: 132.6, r: 6, say: 'Llegaste a la cruz del cerro. Toma vuelo, salta la baranda y baja volando por los techos.' },
+  { id: 'matute', name: 'Matute', x: 128, z: 160, r: 9, say: 'Estadio Alejandro Villanueva, Matute para los amigos. Hoy no hay partido, pero igual hay cola.' },
+  { id: 'piques', name: 'Piques', x: PIQUES.x, z: PIQUES.z, r: 6, say: 'Aquí se juntan los motorizados. Toca el botón para bajar a la Costa Verde.' },
 ];
 
 export class Game {
@@ -43,6 +48,7 @@ export class Game {
   private city: City; private sky: Sky; private glow: ReturnType<typeof lampGlow>;
   private traffic = new Traffic(TOUCH ? 28 : 40); private peds = new Peds(TOUCH ? 13 : 20); police = new Police(8); private skids = new Skids(); private knock: Knock;
   private marker = new THREE.Group(); private arrows: THREE.InstancedMesh; private smoke: THREE.InstancedMesh; private puffs = Array.from({ length: 14 }, () => ({ p: new THREE.Vector3(), t: 0 })); private puffT = 0; private puffN = 0;
+  /** Pique en curso en la Costa Verde. */ race?: Pique; private costa?: THREE.Group; private gasT = 0; private beep = 9;
   private boxes: Box[]; private near: Box[] = []; private keys = new Set<string>(); private pads?: Pads;
   private yaw = Math.PI; private dist = 5; private look = new THREE.Vector3(); private shake = 0; private peek = 0; private fov = 60; private clock = 0;
   path: [number, number][] = []; private pathT = 0; private mapT = 0;
@@ -78,7 +84,7 @@ export class Game {
     if (k === 'Escape' || k === 'KeyP') { if (this.state === 'ride') this.pause(!this.paused); return; }
     if (!this.playing) return;
     if (k === 'KeyE' || k === 'Enter') this.action?.(); if (k === 'KeyC') this.eat(); if (k === 'KeyH') this.shout(); if (k === 'KeyR') this.rescue();
-    if (this.offerEl && /^Digit[1-6]$/.test(k)) (this.offerEl.querySelectorAll('button')[+k.slice(-1) - 1] as HTMLButtonElement | undefined)?.click();
+    if (this.offerEl && /^Digit[1-8]$/.test(k)) (this.offerEl.querySelectorAll('button')[+k.slice(-1) - 1] as HTMLButtonElement | undefined)?.click();
   }
   private axis(a: string[], b: string[]) { return (a.some((k) => this.keys.has(k)) ? 1 : 0) - (b.some((k) => this.keys.has(k)) ? 1 : 0); }
 
@@ -100,7 +106,7 @@ export class Game {
     const b = el('button', 'go', 'A trabajar', c); b.focus(); b.onclick = () => { this.close(); this.begin(); };
   }
   private begin(free = false) {
-    this.close(); const s = this.save; this.day = { gross: 0, reds: 0, bites: 0, bribes: 0, orders: 0, refunds: 0, tricks: 0 }; this.lost = 0; this.seen.clear(); this.tricks.reset(); this.place = ''; this.hour = SHIFT.from; this.offerEl?.remove(); this.offerEl = undefined; this.free = free; this.dest = undefined; this.patience = 100; this.order = undefined; this.offers = []; this.crossing = '';
+    this.close(); this.leaveCosta(false); const s = this.save; this.day = { gross: 0, reds: 0, bites: 0, bribes: 0, orders: 0, refunds: 0, tricks: 0 }; this.lost = 0; this.seen.clear(); this.tricks.reset(); this.place = ''; this.hour = SHIFT.from; this.offerEl?.remove(); this.offerEl = undefined; this.free = free; this.dest = undefined; this.patience = 100; this.order = undefined; this.offers = []; this.crossing = '';
     if (this.leaving) { this.leaving.c.dispose(); this.leaving = undefined; } this.police.end(); this.police.post(free ? 0 : this.cops, START.x, START.z); this.knock.reset(); this.hud.hush();
     this.moto.place(START.x - 5.6, START.z, START.h, -0.12); this.yaw = START.h; this.dist = 5; this.traffic.scatter(START.x, START.z); this.sky.set(this.hour); setMusicMode('game'); this.state = 'ride'; this.paused = false; this.hud.visible(true); this.pads?.show(true); store(s);
     if (free) this.places();
@@ -114,10 +120,11 @@ export class Game {
     for (const [n, k] of [['Música', 'music'], ['Sonidos', 'sfx']] as const) { const l = el('label', '', `<span>${n}</span>`, c), i = el('input', '', '', l); i.type = 'range'; i.min = '0'; i.max = '100'; i.value = String(s[k]); i.oninput = () => { s[k] = +i.value; this.applyPrefs(); }; }
     const row = <T,>(name: string, opts: [T, string][], get: () => T, set: (v: T) => void) => { const r = el('div', 'row', `<span>${name}</span>`, c), bs = opts.map(([v, t]) => { const b = el('button', 'alt', t, r); b.onclick = () => { set(v); this.applyPrefs(); mark(); }; return b; }), mark = () => bs.forEach((b, i) => b.classList.toggle('on', opts[i][0] === get())); mark(); };
     row('Manejo', [[true, 'Con ayuda'], [false, 'Libre']], () => s.assist, (v) => (s.assist = v)); row('Gráficos', [['auto', 'Auto'], ['baja', 'Baja'], ['alta', 'Alta']], () => s.quality, (v) => (s.quality = v as Save['quality']));
-    const md = el('button', 'alt', this.free ? 'Volver a repartir' : `Manejar libre${this.order ? ' (dejas este pedido, sin castigo)' : ''}`, c); md.onclick = () => { this.pause(false); this.setFree(!this.free); };
+    if (this.race) { const x = el('button', 'alt', `Dejar el pique y volver a Lima${this.race.bet ? ' (pierdes la apuesta)' : ''}`, c); x.onclick = () => { this.paused = false; this.stopShift(); this.backToLima(); }; }
+    const md = el('button', 'alt', this.free ? 'Volver a repartir' : `Manejar libre${this.order ? ' (dejas este pedido, sin castigo)' : ''}`, c); md.onclick = () => { this.pause(false); this.setFree(!this.free); }; md.hidden = !!this.race;
     const l = el('button', 'alt', `Piruetas: ${s.moves.length} de ${LIST.length} descubiertas`, c); l.onclick = () => this.moves();
     const r = el('button', 'alt', 'Me quedé atascado: volver a la pista', c); r.onclick = () => { this.pause(false); this.rescue(); };
-    const q = el('button', 'alt', 'Salir al inicio' + (this.free ? '' : ' (pierdes el turno de hoy)'), c); q.onclick = () => { this.close(); this.paused = false; this.offerEl?.remove(); this.offerEl = undefined; this.clearPerson(); this.police.end(); this.order = undefined; this.hud.hush(); this.title(true); };
+    const q = el('button', 'alt', 'Salir al inicio' + (this.free ? '' : ' (pierdes el turno de hoy)'), c); q.onclick = () => { this.close(); this.paused = false; this.offerEl?.remove(); this.offerEl = undefined; this.clearPerson(); this.police.end(); this.order = undefined; this.hud.hush(); if (this.race) { this.leaveCosta(); this.sky.set(17.2); } this.title(true); };
   }
   private moves() { const c = this.card(`<h2>Piruetas</h2><p>Variar multiplica hasta x10. Si te caes, pierdes el combo.</p><div class="moves">${LIST.map((m) => `<div class="${this.save.moves.includes(m.id) ? 'ok' : ''}"><b>${m.id}</b><small>${m.how[TOUCH ? 1 : 0]}</small></div>`).join('')}</div>`, true), b = el('button', 'go', 'Volver', c); b.onclick = () => this.pause(true); b.focus(); }
   private applyPrefs() { const s = this.save; setVolumes(s.music, s.sfx); this.res = s.quality === 'baja' ? 0.65 : 1; const size = s.quality === 'baja' || TOUCH ? 1024 : 2048, sh = this.sky.sun.shadow; if (sh.mapSize.x !== size) { sh.mapSize.set(size, size); sh.map?.dispose(); sh.map = null; } this.resize(); }
@@ -147,11 +154,48 @@ export class Game {
   private menu(title: string, ops: [string, () => void][], cls = '') { this.offerEl?.remove(); const p = (this.offerEl = el('div', 'offer ' + cls, `<h3>${title}</h3>`)); ops.forEach(([h, go], i) => { const b = el('button', i && !cls ? 'soft' : '', TOUCH ? h : h.replace('<b>', `<b>${i + 1}. `), p); b.onclick = go; }); }
   private shut() { this.offerEl?.remove(); this.offerEl = undefined; this.offers = []; }
   /** Manejo libre: a qué lugar famoso ir. */
-  private places() { this.menu('¿A dónde vamos?', [...PLACES.map((q): [string, () => void] => [`<b>${q.name}</b>${this.visited.has(q.id) ? '<small>Ya lo viste</small>' : ''}`, () => { this.shut(); this.dest = q; this.pathT = 0; sfx('good'); }]), ['<b>Solo pasear</b>', () => { this.shut(); this.dest = undefined; }], ['<b>Repartir</b>', () => this.setFree(false)]], 'lugares'); }
+  private places() { this.menu('¿A dónde vamos?', [...PLACES.map((q): [string, () => void] => [`<b>${q.name}</b>${this.visited.has(q.id) ? '<small>Ya lo viste</small>' : ''}`, () => { this.shut(); this.dest = q; this.pathT = 0; sfx('good'); }]), ['<b>Solo pasear</b>', () => { this.shut(); this.dest = undefined; }], ['<b>Volver a repartir</b>', () => this.setFree(false)]], 'lugares'); }
   private setFree(on: boolean) {
     this.shut(); this.free = on; this.dest = undefined; this.pathT = 0; this.tricks.reset(); this.police.end(); this.hud.setChase(null); sirenSound(0); this.clearPerson(); this.order = undefined; this.police.post(on ? 0 : this.cops, this.moto.pos.x, this.moto.pos.z); sfx('click');
     if (on) this.places(); else this.offerT = 0.6;
   }
+  // ---------- Piques ----------
+  /** Los que ya perdieron contigo hoy no vuelven a apostar. */
+  private get beaten() { const s = this.save; if (s.piques.day !== s.day) s.piques = { day: s.day, won: [] }; return s.piques.won; }
+  private piques() {
+    const s = this.save, won = this.beaten; this.menu('¿Contra quién corres?', [...GRUPOS.map((g): [string, () => void] => {
+      const paid = won.includes(g.id), poor = !paid && s.cash < g.bet, moto = s.moto < g.level ? `Van a full: mejor con ${MOTOS[g.level].name}` : paid ? 'Hoy ya les ganaste: es por honor' : poor ? 'No te alcanza: corres sin apostar' : `Apuestas ${soles(g.bet)}. Si ganas, ${soles(g.bet * 4)}`;
+      return [`<b>${g.name}</b>${paid || poor ? '' : `<strong>S/ ${g.bet}</strong>`}<small>${moto}</small>`, () => this.toCosta(g, paid || poor ? 0 : g.bet)]; }), ['<b>Ahora no</b>', () => this.shut()]], 'piques'); sfx('msg');
+  }
+  private toCosta(g: Grupo, bet: number) {
+    this.shut(); this.dest = undefined; this.stopShift(); this.close(); sfx('engine');
+    this.hud.fade('Costa Verde', () => { this.save.cash = Math.round((this.save.cash - bet) * 100) / 100; store(this.save); this.startRace(g, bet); }, 500);
+  }
+  startRace(g: Grupo, bet: number) {
+    if (!this.costa) { const c = buildCosta(); this.costa = c.group; this.boxes.push(...c.boxes); this.scene.add(c.group); } this.costa.visible = true; this.dropRace();
+    this.race = new Pique(g, bet, this.police.spare()); this.scene.add(this.race.group); this.police.end(); this.police.post(0, 0, 0); this.sky.costa(true); this.sky.set(17.35); this.hud.setChase(null);
+    const [x, z] = costaP(0, 1.5); this.moto.place(x, z, costaH(0), -0.12); this.yaw = this.moto.h; this.dist = 5; this.tricks.reset(); this.gasT = 0; this.beep = 4; this.state = 'ride'; this.paused = false; this.hud.visible(true); this.pads?.show(true); this.safeT = 1;
+    if (!this.tip('salida', 'Truco de pique: acelera justo cuando sale el ¡YA! y arrancas con turbo.', 3.4)) this.hud.quiet(); const r = pick(this.race.rivals); this.hud.say(pick(RETOS), () => new THREE.Vector3(r.car.x, 2.1, r.car.z), 2.6);
+  }
+  private dropRace() { if (!this.race) return; this.scene.remove(this.race.group); this.race = undefined; }
+  /** De vuelta al malecón, o a donde empiece el turno. */
+  private leaveCosta(place = true) { this.dropRace(); if (this.costa) this.costa.visible = false; this.sky.costa(false); this.hud.setChase(null); this.hud.setRace(null); sirenSound(0); if (!place) return; this.moto.place(PIQUES.x + 1, PIQUES.z + 5, 0, -0.12); this.yaw = 0; this.traffic.scatter(this.moto.pos.x, this.moto.pos.z); this.police.post(this.free ? 0 : this.cops, this.moto.pos.x, this.moto.pos.z); this.offerT = 6; this.pathT = 0; this.safeT = 2; }
+  private backToLima() { this.close(); this.hud.fade('Lima', () => { this.leaveCosta(); this.state = 'ride'; this.paused = false; this.hud.visible(true); this.pads?.show(true); }, 400); }
+  private runRace(dt: number) {
+    const R = this.race!, m = this.moto, n = Math.ceil(-R.t); if (R.t < 0) { if (n < this.beep && n <= 3) { this.beep = n; this.hud.count(String(n)); sfx('tick'); } }
+    const was = R.t, ev = R.update(dt, m.pos.x, m.pos.z, m.speed, m.fall > 0 || this.safeT > 1, (r) => { const t = pick(PICAS); this.hud.say(t, () => new THREE.Vector3(r.car.x, 2.1, r.car.z), 2); voice(t, 1.2); });
+    if (was < 0 && R.t >= 0) { this.hud.count('¡YA!'); sfx('whistle'); if (this.gasT > 0 && this.gasT < 0.7) { this.turbo(2.2); this.hud.float('¡Salida perfecta!'); } }
+    sirenSound(R.heat); if (R.cop!.on && !R.done) this.tip('batida', '¡Batida! El patrullero viene barriendo. Si te alcanza, pierdes la apuesta.', 4);
+    if (ev) this.endRace(ev === 'preso');
+  }
+  private endRace(caught: boolean) {
+    const R = this.race!, s = this.save, g = R.g, pos = R.place, win = !caught && pos === 1, back = caught ? 0 : win ? R.bet * 4 : pos === 2 ? R.bet : 0, t = `${Math.floor(R.t / 60)}:${(R.t % 60).toFixed(1).padStart(4, '0')}`; this.stopShift(); this.hud.setRace(null); this.hud.setChase(null);
+    s.cash = Math.round((s.cash + back) * 100) / 100; if (win && R.bet) this.beaten.push(g.id); store(s); sfx(win ? 'achievement' : caught ? 'error' : pos === 2 ? 'success' : 'bad'); if (win) { sfx('crowd'); }
+    const list = R.rivals.map((r) => ({ n: r.name, d: r.done || 1e6 - r.s })); if (!caught) list.push({ n: `${HERO_NAME} (tú)`, d: R.done }); list.sort((a, b) => a.d - b.d);
+    const c = this.card(`<h2${caught ? ' class="ko"' : ''}>${caught ? '¡Te agarró la batida!' : win ? '¡Primero!' : `Llegaste ${pos}.º`}</h2><p>${caught ? 'Dijiste que estabas repartiendo. "¿A cien por hora y sin pedido?", preguntó el policía.' : win ? 'Los demás dicen que tenían la llanta baja. Los tres.' : pos === 2 ? 'Segundo: te devuelven tu apuesta y te invitan media gaseosa.' : 'Hay que variar las piruetas: cada combo es turbo.'}</p><dl>${list.map((q, i) => `<dt>${i + 1}. ${q.n}</dt><dd>${q.d < 1e5 ? q.d.toFixed(1) + ' s' : 'en camino'}</dd>`).join('')}${R.bet ? `<dt class="tot">${back > R.bet ? 'Ganancia' : back ? 'Saliste tablas' : 'Perdiste'}</dt><dd class="tot">${soles(back - R.bet)}</dd>` : `<dt class="tot">Tu tiempo</dt><dd class="tot">${caught ? '-' : t}</dd>`}</dl>`);
+    const paid = this.beaten.includes(g.id) || s.cash < g.bet, b = el('button', 'go', paid ? 'Otra vez, por honor' : `Revancha, S/ ${g.bet}`, c); b.focus(); b.onclick = () => { this.close(); this.toCosta(g, paid ? 0 : g.bet); }; const q = el('button', 'alt', 'Volver a Lima', c); q.onclick = () => this.backToLima();
+  }
+
   accept(o: Order) { this.offerEl?.remove(); this.offerEl = undefined; this.offers = []; this.order = o; o.wait = (18 + this.toRest(o.rest) / 5) * this.rush; o.t = 0; this.lastStars = 5; this.pathT = 0; this.police.follow((o.rest.x + o.drop.x) / 2, (o.rest.z + o.drop.z) / 2); sfx('good'); }
   private pickUp(o: Order) {
     o.got = true; o.t = 0; this.pathT = 0; this.lastStars = 5; sfx('success'); this.hud.toast(`Llevas: ${o.food.name}. ¡Corre a ${district(o.drop.x, o.drop.z)}!`, 2.8); this.spawnClient(o);
@@ -176,7 +220,7 @@ export class Game {
   private runOrder(dt: number) {
     const o = this.order, m = this.moto, slow = Math.abs(m.speed) < 4.5 && !m.fall && !m.air, d = (x: number, z: number) => Math.hypot(m.pos.x - x, m.pos.z - z);
     if (this.free) { const q = this.dest; if (q && d(q.x, q.z) < q.r) { this.visited.add(q.id); this.dest = undefined; sfx('achievement'); this.hud.toast(q.say, 6); } return; }
-    if (!o) { if (this.hour >= SHIFT.to) { if (!this.police.chaser) this.endDay(); return; } this.offerT -= dt; if (this.offerT < 0 && !this.police.chaser) this.offer(); return; }
+    if (!o) { if (this.hour >= SHIFT.to) { if (!this.police.chaser) this.endDay(); return; } this.offerT -= dt; if (this.offerT < 0 && !this.police.chaser && !this.offerEl) this.offer(); return; }
     if (!o.got) { o.t += dt; if (d(o.rest.x, o.rest.z) < 3.9 && slow) this.pickUp(o); else if (o.t > o.wait) this.fail(o); else this.countdown(o.wait - o.t, dt); return; }
     o.t += dt; const n = starsAt(o.t / o.limit); if (n < this.lastStars) { this.lastStars = n; sfx('bad'); this.hud.dropStar(); } if (o.t >= o.limit) { if (!this.police.chaser) { this.fail(o); return; } o.t = o.limit; } else this.countdown(o.limit - o.t, dt);
     if (o.trick && !o.moved && d(o.drop.x, o.drop.z) < 16) {
@@ -305,6 +349,7 @@ export class Game {
   /** Está en plena pirueta: comer o gritar ahora cuenta como truco. */
   private get showing() { return this.moto.air || this.moto.wheelie > WHEELIE.from; }
   private rescue() {
+    if (this.race) { const [x, z] = costaP(Math.max(0, this.race.s), 0); this.moto.place(x, z, costaH(this.race.s), -0.12); this.yaw = this.moto.h; this.safeT = 2; return; }
     const c = this.moto.pos; let bx = 0, bz = 0, bd = 1e9, ns = true; const mid = (v: number, a: number[]) => { const k = Math.max(0, Math.min(a.length - 2, Math.floor((v - a[0]) / 64))); return THREE.MathUtils.clamp(v, a[k] + 16, a[k + 1] - 16); }; for (const [x, z, v] of [...RX.map((r) => [r, mid(c.z, RZ), true] as const), ...RZ.map((r) => [mid(c.x, RX), r, false] as const)]) { const d = Math.hypot(x - c.x, z - c.z); if (d < bd) { bd = d; bx = x; bz = z; ns = v; } }
     this.moto.place(bx + (ns ? -3 : 0), bz + (ns ? 0 : 3), ns ? 0 : Math.PI / 2, -0.12); this.yaw = this.moto.h; this.safeT = 2; this.hud.toast('Moto de vuelta en la pista', 2);
   }
@@ -332,19 +377,22 @@ export class Game {
   update(dt: number) {
     if (this.paused) return; this.clock += dt; windTime.value += dt; const m = this.moto, F = m.pos, live = this.state === 'ride';
     this.near = this.boxes.filter((b) => b.x0 < F.x + 16 && b.x1 > F.x - 16 && b.z0 < F.z + 16 && b.z1 > F.z - 16);
-    if (live) { if (!this.free) this.hour = Math.min(SHIFT.to, this.hour + (dt * (SHIFT.to - SHIFT.from)) / SHIFT.sec); if (this.free) { this.freeHour += (dt * this.freeDir * (SHIFT.to - SHIFT.from)) / SHIFT.sec; if (this.freeHour > 20 || this.freeHour < 13) this.freeDir = this.freeHour > 20 ? -1 : 1; } this.sky.set(this.free ? this.freeHour : this.hour); this.hurtT -= dt; this.safeT -= dt; this.shoutT -= dt; this.ride(dt); }
+    if (live && this.race) { this.hurtT -= dt; this.safeT -= dt; this.shoutT -= dt; this.ride(dt); }
+    else if (live) { if (!this.free) this.hour = Math.min(SHIFT.to, this.hour + (dt * (SHIFT.to - SHIFT.from)) / SHIFT.sec); if (this.free) { this.freeHour += (dt * this.freeDir * (SHIFT.to - SHIFT.from)) / SHIFT.sec; if (this.freeHour > 20 || this.freeHour < 13) this.freeDir = this.freeHour > 20 ? -1 : 1; } this.sky.set(this.free ? this.freeHour : this.hour); this.hurtT -= dt; this.safeT -= dt; this.shoutT -= dt; this.ride(dt); }
     else { if (this.state === 'talk') m.vel.set(0, 0); m.update(dt, { gas: 0, steer: 0, drift: false }, [], groundY); }
     if (this.autoT > 0 && this.state === 'talk') { this.autoT -= dt; if (this.autoT <= 0) this.choose(0); }
     if (this.eatT > 0 && live) { this.eatT -= dt; if (this.eatT <= 0) m.rider.hand = 'bar'; }
     const obst = [0.5, -0.4].map((o) => ({ x: F.x + Math.sin(m.h) * o, z: F.z + Math.cos(m.h) * o, r: 0.5 })); if (this.police.chaser) obst.push({ x: this.police.chaser.x, z: this.police.chaser.z, r: 1.2 });
-    this.traffic.update(dt, this.clock, obst, this.yaw, TRAFFIC, (t) => { if (Math.hypot(t.x - F.x, t.z - F.z) < 28) sfx('honk'); });
-    this.peds.update(dt, { x: F.x, z: F.z, vx: m.vel.x, vz: m.vel.y }, F.x, F.z, () => sfx('yell')); this.knock.update(dt, this.near); this.city.signals.set(this.clock); this.city.update(dt, F.x, F.z, VIEW);
+    if (!enCosta(F.x)) { this.traffic.update(dt, this.clock, obst, this.yaw, TRAFFIC, (t) => { if (Math.hypot(t.x - F.x, t.z - F.z) < 28) sfx('honk'); });
+    this.peds.update(dt, { x: F.x, z: F.z, vx: m.vel.x, vz: m.vel.y }, F.x, F.z, () => sfx('yell')); } this.knock.update(dt, this.near); this.city.signals.set(this.clock); this.city.update(dt, F.x, F.z, VIEW);
     this.skids.update(dt, live && !m.air && (m.slip > 1.4 || m.stoppie > 0.25 || (this.drifting && m.speed > 5)), F.x, F.z, m.h, Math.abs(m.speed)); this.person?.update(dt);
     if (this.leaving) { const l = this.leaving, r = l.c.root; l.t -= dt; r.rotation.y += angle(l.h - r.rotation.y) * Math.min(1, dt * 6); const nx = r.position.x + Math.sin(r.rotation.y) * 1.3 * dt, nz = r.position.z + Math.cos(r.rotation.y) * 1.3 * dt; if (Math.abs(groundY(nx, nz) - r.position.y) < 0.3) { r.position.x = nx; r.position.z = nz; } l.c.mode = 'walk'; l.c.speed = 1.3; l.c.update(dt); if (l.t < 0 || this.boxes.some((b) => b.y1 > 1 && r.position.x > b.x0 && r.position.x < b.x1 && r.position.z > b.z0 && r.position.z < b.z1)) { l.c.dispose(); this.leaving = undefined; } }
-    if (live) { this.runReds(); this.runPolice(dt); if (this.state === 'ride') this.runOrder(dt); if (this.state === 'ride') { this.runTricks(dt); this.body(dt); this.zone(dt); } } this.exhaust(dt);
+    if (live && this.race) { this.runTricks(dt); this.runRace(dt); if (this.state === 'ride') this.body(dt); }
+    else if (live) { this.runReds(); this.runPolice(dt); if (this.state === 'ride') this.runOrder(dt); if (this.state === 'ride') { this.runTricks(dt); this.body(dt); this.zone(dt); } } this.exhaust(dt);
     this.camera(dt); this.interface(dt); this.hud.updateBubbles(dt, this.cam); this.sky.update(dt, F, this.cam.position); this.glow.set(this.sky.night);
   }
 
+  /** Vehículos con los que se puede chocar ahora. */ private get cars() { return this.race?.cars ?? this.traffic.cars; }
   private get drifting() { return this.auto || this.keys.has('KeyQ') || this.keys.has('ShiftLeft'); }
   /** Letrero del distrito al entrar. */
   private zone(dt: number) { this.placeT -= dt; if (this.placeT > 0) return; this.placeT = 0.5; const p = this.moto.pos, n = placeName(p.x, p.z); if (n !== this.place) { this.place = n; this.placeT = 3; this.hud.zone(n); } }
@@ -364,6 +412,8 @@ export class Game {
       const side = Math.abs(m.steer) > 0.35 ? Math.sign(m.steer) : 0; if (side && this.snake && side !== this.snake) T.hit('Culebrita', 45); if (side) this.snake = side;
       if (this.sinceLand < 0.95) { this.sinceLand = 9; T.hit('Enganche', 60); }
     } else this.snake = 0;
+    // Voló por encima de la valla del cerro
+    if (m.over && !this.flying) { T.hit('Vuelo del cerro', 220, '¡Vuelo del cerro!'); this.hud.say(pick(['¡Atajo!', '¡Permiso, vecina!', '¡Mamáááá!']), this.mine, 2.4, 'me'); sfx('jump'); } if (m.techos > this.roofs) { T.hit('Por los techos', 40); sfx('boing'); this.shake = 0.15; this.hurt(3); if (Math.random() < 0.5) this.hud.say(pick(['¡Mi calamina!', '¡Oe, la ropa tendida!', '¡Ese es mi cuarto!']), () => this.moto.pos.clone().add(new THREE.Vector3(1.5, 0.6, 0)), 1.8, 'mad'); } if (m.flew > 0.9) { this.shake = 0.35; sfx('thud'); this.hurt(4); this.cheer(); } this.flying = m.over; this.roofs = m.techos;
     if (wheel) { T.hold('Caballito', 42, dt); busy = true; this.hurt(dt * 1.1); const u = this.police.near(m.pos.x, m.pos.z, 26); if (u && !this.police.chaser) { this.pursue(u); this.hud.toast('Un policía te vio en caballito. No le gustó.', 3); } }
     if (m.stoppie > 0.3) { T.hold('Invertido', 75, dt); busy = true; }
     if (m.superman > 0.6) T.hold('Superman', 130, dt);
@@ -372,15 +422,16 @@ export class Game {
       if (m.bad) { m.crash(1.6); this.safeT = 3; this.hurt(16); this.feel(-8); sfx('crash'); this.shake = 0.4; return; }
       if (m.vueltas) T.hit('Vuelta completa', 150 * m.vueltas, m.vueltas > 1 ? `Vuelta x${m.vueltas}` : undefined); if (m.mortales) { T.hit('Mortal', 190 * m.mortales, m.mortales > 1 ? 'Doble mortal' : undefined); this.shake = 0.12; } if (m.landed > 0.5) this.sinceLand = 0; if (m.landed > 1.02) { T.hit('Salto', 45 * m.landed); this.hurt(2.5); sfx('thud'); this.shake = 0.12; if (Math.random() < 0.4) this.cheer(); } this.hopped = false;
     }
-    for (const c of this.traffic.cars) {
+    for (const c of this.cars) {
       c.close -= dt; const dx = c.x - m.pos.x, dz = c.z - m.pos.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue; const f = dx * Math.sin(m.h) + dz * Math.cos(m.h), l = Math.abs(dx * Math.cos(m.h) - dz * Math.sin(m.h)), over = m.pos.y > c.k.H * 0.75;
       if (over && Math.abs(f) < c.k.L / 2 && l < c.k.W / 2 && !this.hopped) { this.hopped = true; T.hit('Por encima', c.k.type === 'bus' ? 260 : 150, c.k.type === 'bus' ? '¡Saltaste un bus!' : undefined); }
       else if (c.close < 0 && v > 8.5 && !m.air && Math.abs(f) < 1 && l < c.k.W / 2 + 1.05 && Math.abs(Math.sin(c.h - m.h)) < 0.5 && Math.abs(v - c.v * Math.cos(c.h - m.h)) > 3) { c.close = 6; T.hit('¡Pegadito!', 30); }
     }
-    let n = T.update(dt, busy); if (n > 0 && this.free) { this.hud.float(rank(n) || `Combo de ${soles(n)}, de práctica`); m.boost = Math.max(m.boost, Math.min(4, 1 + n * 0.35)); sfx('jump'); if (n >= 3) this.cheer(); n = 0; } if (n > 0) { const r = rank(n); this.pay(n, r || 'en piruetas'); this.day.tricks += n; this.feel(3); if (n >= 1) { m.boost = Math.max(m.boost, Math.min(4, 1 + n * 0.35)); sfx('jump'); } if (n >= 3) { sfx('achievement'); this.cheer(); } if (n > this.save.combo) { this.save.combo = n; store(this.save); } }
+    let n = T.update(dt, busy); if (n > 0 && (this.free || this.race)) { this.hud.float(rank(n) || (this.race ? '¡Turbo!' : `Combo de ${soles(n)}, de práctica`)); this.turbo(Math.max(m.boost, Math.min(4, 1 + n * (this.race ? 0.6 : 0.35)))); sfx('jump'); if (n >= 3) this.cheer(); n = 0; } if (n > 0) { const r = rank(n); this.pay(n, r || 'en piruetas'); this.day.tricks += n; this.feel(3); if (n >= 1) { m.boost = Math.max(m.boost, Math.min(4, 1 + n * 0.35)); sfx('jump'); } if (n >= 3) { sfx('achievement'); this.cheer(); } if (n > this.save.combo) { this.save.combo = n; store(this.save); } }
     this.hud.setCombo(T.on ? { name: T.name, pts: Math.round(T.pts), mult: T.mult, left: T.left, worth: T.worth } : null, m.wheelie > 0.05 && !m.air ? m.wheelie / WHEELIE.crash : null);
     if (!this.save.tips.includes('truco') && this.save.orders > 0 && v > 8 && this.order) this.tip('truco', TOUCH ? 'Toca Truco para brincar y mantenlo para el caballito. Variar piruetas multiplica la plata: están todas en Pausa.' : 'Toca Espacio para brincar y mantenlo para el caballito. Variar piruetas multiplica la plata: están todas en Pausa.', 7);
   }
+  private flying = false; private roofs = 0;
   private cheer() { const c = this.peds.list.find((q) => q.c.root.visible && Math.hypot(q.c.root.position.x - this.moto.pos.x, q.c.root.position.z - this.moto.pos.z) < 22); if (!c) return; const t = pick(CROWD); this.hud.say(t, this.head(c.c), 2.2); voice(t, 1.2); }
 
   private ride(dt: number) {
@@ -389,10 +440,12 @@ export class Game {
     if (trick) this.pressT += dt; else { if (this.pressT > 0 && this.pressT < 0.2 && !m.air && m.speed > 3.5 && m.fall <= 0 && gas0 >= 0) { m.jump(5.6); sfx('jump'); this.tricks.hit('Brinco', 15); } this.pressT = 0; }
     this.auto = !trick && !m.air && gas0 < 0 && Math.abs(steer) > 0.75 && m.speed > (this.auto ? 4.5 : 9); const gas = gas0;
     if (this.drifting && m.slip > 1.8 && m.speed > 5) this.driftT += dt; else if (!this.drifting) { if (this.driftT > 0.35 && m.speed > 4 && gas0 >= 0) { m.boost = Math.max(m.boost, Math.min(1.6, 0.6 + this.driftT * 0.7)); sfx('jump'); } this.driftT = 0; }
-    m.stats = S;
+    m.stats = S; const R = this.race; this.gasT = gas0 > 0 ? this.gasT + dt : 0;
+    if (R && R.t < 0) { m.vel.set(0, 0); m.update(dt, { gas: 0, steer: 0, drift: false }, [], groundY); engineSound(true, gas0 > 0 ? 9 : 1, Math.max(0, gas0), this.save.moto === 0); this.hud.setSpeed(0); return; }
+    if (R && this.save.assist && m.speed > 4 && !m.air) { const q = angle(costaH(R.s + 4) - m.h); if (Math.abs(q) < 1.4) m.h += q * (1 - Math.exp(-dt * (steer ? 0.9 : 5))); }
     if (this.save.assist && !steer && m.speed > 4 && onRoad(m.pos.x, m.pos.z) && Math.hypot(m.pos.x - OVALO.x, m.pos.z - OVALO.z) > OVALO.out) { const q = Math.round(m.h / (Math.PI / 2)) * (Math.PI / 2) - m.h; if (Math.abs(q) < 0.45) m.h += q * (1 - Math.exp(-dt * 4.5)); }
     m.update(dt, { gas, steer, drift: this.drifting, trick, assist: this.save.assist }, this.near, groundY); if (m.superman > 0.3 && m.fall <= 0) { m.rider.hand = 'super'; this.eatT = 0; } else if (m.rider.hand === 'super') m.rider.hand = 'bar'; let hit = m.impact, car = false;
-    if (m.fall <= 0 && this.safeT < 0) for (const t of this.traffic.cars) { if (Math.hypot(t.x - m.pos.x, t.z - m.pos.z) > 7 || m.pos.y > t.k.H * 0.75) continue; const rad = t.k.W / 2 + 0.38, e = Math.max(0, t.k.L / 2 - t.k.W / 2), N = Math.max(1, Math.ceil(e / 0.8)); const tx = Math.sin(t.h) * t.v, tz = Math.cos(t.h) * t.v; for (const a of [0.55, -0.45]) for (let i = -N; i <= N; i++) { const b = (e * i) / N; const dx = m.pos.x + Math.sin(m.h) * a - t.x - Math.sin(t.h) * b, dz = m.pos.z + Math.cos(m.h) * a - t.z - Math.cos(t.h) * b, d = Math.hypot(dx, dz) || 0.01; if (d < rad) { m.bounce(dx / d, dz / d, rad - d, a, tx, tz); if (m.impact > hit) { hit = m.impact; car = true; } t.v *= 0.2; } } }
+    if (m.fall <= 0 && this.safeT < 0) for (const t of this.cars) { if (Math.hypot(t.x - m.pos.x, t.z - m.pos.z) > 7 || m.pos.y > t.k.H * 0.75) continue; const rad = t.k.W / 2 + 0.38, e = Math.max(0, t.k.L / 2 - t.k.W / 2), N = Math.max(1, Math.ceil(e / 0.8)); const tx = Math.sin(t.h) * t.v, tz = Math.cos(t.h) * t.v; for (const a of [0.55, -0.45]) for (let i = -N; i <= N; i++) { const b = (e * i) / N; const dx = m.pos.x + Math.sin(m.h) * a - t.x - Math.sin(t.h) * b, dz = m.pos.z + Math.cos(m.h) * a - t.z - Math.cos(t.h) * b, d = Math.hypot(dx, dz) || 0.01; if (d < rad) { m.bounce(dx / d, dz / d, rad - d, a, tx, tz); if (m.impact > hit) { hit = m.impact; car = true; } t.v *= 0.2; } } }
     if (hit > 1.6 && this.hurtT < 0) {
       this.hurtT = 0.6; sfx(hit > 4 ? 'crash' : 'thud'); this.shake = Math.min(0.5, hit * 0.045); this.hurt(hit * 1.7);
       if (hit > (car ? 8 : 10)) { m.crash(car ? 3.2 : 0.9); this.safeT = 3.4; this.hurt(12); this.feel(-13); m.rider.hand = 'bar'; const t = pick(['¡Mi rodilla! ¡Digo, el pedido!', '¡Ay, mamá!', '¡Estoy bien! La papa no.']); this.hud.say(t, () => m.rider.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 1.4, 0)), 2.4, 'me'); voice(t, 1.2, true); }
@@ -436,19 +489,26 @@ export class Game {
   }
   private interface(dt: number) {
     const on = this.state === 'ride', g = on ? this.goal() : null, m = this.moto, p = m.pos, s = this.save; this.marker.visible = !!g; this.arrows.visible = !!g; if (!on) return; const o = this.order;
+    if (this.race) { this.raceHud(dt); return; } this.hud.setRace(null);
     this.hud.setGoal(g?.a ?? (this.free ? 'Manejo libre' : this.hour >= SHIFT.to ? 'Se acabó el turno' : 'Sin pedido'), g?.b ?? (this.free ? 'Anda por donde quieras' : 'Acepta uno cuando quieras'), g?.k ?? null); this.hud.setMoney(s.cash, s.stars, s.day, this.free ? this.freeHour : this.hour, dt); this.hud.setClock(o ? { left: Math.max(0, (o.got ? o.limit : o.wait) - o.t), stars: o.got ? starsAt(o.t / o.limit) : 5, got: o.got, far: Math.round(pathLen(this.path) / 10) * 10 } : null, this.lost, LIVES); this.hud.setMeters({ turbo: m.boost > 0.05 ? Math.min(100, (m.boost / Math.max(this.boostMax, 1)) * 100) : null, paciencia: this.free ? null : this.patience, pedido: o?.got ? o.state : null, sospecha: this.suspicion > 0 ? this.suspicion : null });
     if (this.pads) { const w = o?.got ? this.watcher() : null; this.pads.eat.classList.toggle('ok', !!o?.got && !w); this.pads.eat.classList.toggle('seen', !!w); this.pads.eat.textContent = w ? 'Te ven' : 'Comer'; }
     // Arepa: comer sin pecar
-    this.action = null; let t: string | null = null; if (Math.hypot(p.x - KIOSK.x, p.z - KIOSK.z) < 5.5 && Math.abs(m.speed) < 5 && m.boost < 5 && s.cash >= AREPA) { t = `Arepa con turbo largo, S/ ${AREPA}`; this.action = () => { this.pay(-AREPA); this.turbo(AREPA_TURBO); this.feel(15); sfx('eat'); this.hud.toast('Reina pepiada. ¡Turbo del bueno!', 2.5); }; } if (!t && !this.offerEl && !this.dest && this.free) { t = 'Elegir lugar o repartir'; this.action = () => this.places(); } else if (!t && !this.offerEl && !this.free && !this.order && this.offerT > 5 && this.hour < SHIFT.to) { t = 'Buscar pedido'; this.action = () => this.offer(); } this.hud.setPrompt(t);
+    this.action = null; let t: string | null = null; if (Math.hypot(p.x - KIOSK.x, p.z - KIOSK.z) < 5.5 && Math.abs(m.speed) < 5 && m.boost < 5 && s.cash >= AREPA) { t = `Arepa con turbo largo, S/ ${AREPA}`; this.action = () => { this.pay(-AREPA); this.turbo(AREPA_TURBO); this.feel(15); sfx('eat'); this.hud.toast('Reina pepiada. ¡Turbo del bueno!', 2.5); }; } if (!t && !this.offerEl && !o && !this.police.chaser && Math.hypot(p.x - PIQUES.x, p.z - PIQUES.z) < 7 && Math.abs(m.speed) < 7 && this.hour < SHIFT.to) { t = 'Bajar a los piques'; this.action = () => this.piques(); } if (!t && !this.offerEl && !this.dest && this.free) { t = 'Elegir lugar o repartir'; this.action = () => this.places(); } else if (!t && !this.offerEl && !this.free && !this.order && this.offerT > 5 && this.hour < SHIFT.to) { t = 'Buscar pedido'; this.action = () => this.offer(); } this.hud.setPrompt(t);
     this.pathT -= dt; if (this.pathT < 0) { this.pathT = 0.25; this.path = g ? [...route(p.x, p.z, g.x, g.z), [g.x, g.z]] : []; if (g && Math.hypot(g.x - p.x, g.z - p.z) < 12 && !inCerro(p.x, p.z)) this.path = [[p.x, p.z], [g.x, g.z]]; }
     if (g) {
       const y = groundY(g.x, g.z); this.marker.position.set(g.x, y, g.z); const gem = this.marker.children[0]; gem.position.y = 3.6 + Math.sin(this.clock * 3.2) * 0.2; gem.rotation.y = this.clock * 2; let n = 0, off = 5 + ((this.clock * 5) % 7); const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
       for (let i = 1; i < this.path.length && n < 24; i++) { const [ax, az] = this.path[i - 1], [bx, bz] = this.path[i], L = Math.hypot(bx - ax, bz - az) || 0.01, dx = (bx - ax) / L, dz = (bz - az) / L, lane = i < this.path.length - 1 ? Math.min(laneAt(ax, az), laneAt(bx, bz)) : 0; while (off < L && n < 24) { const x = ax + dx * off - dz * lane, z = az + dz * off + dx * lane; this.arrows.setMatrixAt(n++, M.compose(new THREE.Vector3(x, groundY(x, z) + 0.06, z), Q.setFromAxisAngle(U, Math.atan2(dx, dz)), one)); off += 7; } off -= L; } this.arrows.count = n; this.arrows.instanceMatrix.needsUpdate = true;
     }
     this.mapT -= dt; if (this.mapT < 0) {
-      this.mapT = TOUCH ? 0.1 : 0.05; const ic: Parameters<Hud['drawMap']>[5] = [{ x: KIOSK.x, z: KIOSK.z, c: '#ffd23f', t: 'A', near: true }]; if (this.free) for (const q of PLACES) ic.push({ x: q.x, z: q.z, c: this.visited.has(q.id) ? '#8b7aa3' : '#ff8fc7', t: '★', near: q !== this.dest && this.visited.has(q.id) }); if (g) ic.push({ x: g.x, z: g.z, c: '#d6ff3f', t: this.free ? '★' : o!.got ? 'E' : 'R' }); for (const q of this.offers) ic.push({ x: q.rest.x, z: q.rest.z, c: '#ffffff', t: String(this.offers.indexOf(q) + 1) });
-      for (const u of this.police.units) if (u.mode === 'chase' || (u.mode === 'idle' && Math.hypot(u.x - p.x, u.z - p.z) < 75)) ic.push({ x: u.x, z: u.z, c: '#5b8cff', t: 'P', near: true }); this.hud.drawMap(p.x, p.z, this.yaw, this.path, this.traffic.cars.map((c) => ({ x: c.x, z: c.z, c: c.k.type === 'combi' || c.k.type === 'bus' ? '#ff8a3c' : '#ffffff' })), ic);
+      this.mapT = TOUCH ? 0.1 : 0.05; const ic: Parameters<Hud['drawMap']>[5] = [{ x: KIOSK.x, z: KIOSK.z, c: '#ffd23f', t: 'A', near: true }, { x: PIQUES.x, z: PIQUES.z, c: '#ff5fa8', t: 'P', near: true }]; if (this.free) for (const q of PLACES) ic.push({ x: q.x, z: q.z, c: this.visited.has(q.id) ? '#8b7aa3' : '#ff8fc7', t: '★', near: q !== this.dest && this.visited.has(q.id) }); if (g) ic.push({ x: g.x, z: g.z, c: '#d6ff3f', t: this.free ? '★' : o!.got ? 'E' : 'R' }); for (const q of this.offers) ic.push({ x: q.rest.x, z: q.rest.z, c: '#ffffff', t: String(this.offers.indexOf(q) + 1) });
+      for (const u of this.police.units) if (u.mode === 'chase' || (u.mode === 'idle' && Math.hypot(u.x - p.x, u.z - p.z) < 75)) ic.push({ x: u.x, z: u.z, c: '#5b8cff', t: '!', near: true }); this.hud.drawMap(p.x, p.z, this.yaw, this.path, this.traffic.cars.map((c) => ({ x: c.x, z: c.z, c: c.k.type === 'combi' || c.k.type === 'bus' ? '#ff8a3c' : '#ffffff' })), ic);
     }
+  }
+
+  private raceHud(dt: number) {
+    const R = this.race!, m = this.moto, p = m.pos; this.hud.setGoal(`Pique: ${R.g.name}`, R.bet ? `Hay ${soles(R.bet * 4)} para el primero` : 'Por honor', Math.max(0, Math.min(1, R.s / COSTA.len))); this.hud.setRace(R.place, R.rivals.length + 1); this.hud.setClock(null, 0, LIVES); this.hud.setPrompt(null); this.action = null; if (this.pads) this.pads.eat.classList.remove('ok', 'seen');
+    this.hud.setMoney(this.save.cash, this.save.stars, this.save.day, 17.35, dt); this.hud.setMeters({ turbo: m.boost > 0.05 ? Math.min(100, (m.boost / Math.max(this.boostMax, 1)) * 100) : null, paciencia: null, pedido: null, sospecha: null }); this.hud.setChase(R.cop!.on && !R.done && R.heat > 0.05 ? '¡Batida!' : null, `A ${Math.max(0, Math.round(R.s - R.cop!.s))} m`);
+    this.mapT -= dt; if (this.mapT < 0) { this.mapT = TOUCH ? 0.1 : 0.05; const line: [number, number][] = []; for (let s = Math.max(-26, R.s - 60); s < Math.min(COSTA.len + 60, R.s + 110); s += 8) line.push(costaP(s, 0)); const end = costaP(COSTA.len, 0); this.hud.drawMap(p.x, p.z, this.yaw, [], [...R.cars.map((c, i) => ({ x: c.x, z: c.z, c: i < R.rivals.length ? '#ff5fa8' : '#b9aec6' })), ...(R.cop!.on ? [{ x: R.cop!.mesh.position.x, z: R.cop!.mesh.position.z, c: '#5b8cff' }] : [])], [{ x: end[0], z: end[1], c: '#d6ff3f', t: 'M' }], line); }
   }
 
   render() { this.renderer.render(this.scene, this.cam); }

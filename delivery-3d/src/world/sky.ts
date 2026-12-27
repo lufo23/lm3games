@@ -1,5 +1,6 @@
 // Cielo, sol, luna, nubes y mar. Todo cambia con la hora del día.
 import * as THREE from 'three';
+import { COSTA } from './costa';
 import { seaNormal, setNight } from './materials';
 
 interface Key { h: number; sun: number; elev: number; az: number; col: string; top: string; hor: string; amb: number; night: number }
@@ -23,6 +24,7 @@ export class Sky {
   dir = new THREE.Vector3();
   night = 0;
   private dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  /** Mar y nubes se mudan con el jugador a la Costa Verde. */ sea!: THREE.Mesh;
   private clouds: THREE.InstancedMesh;
   private cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff', fog: false, emissive: '#ffffff', emissiveIntensity: 0.35 });
   private seaMat: THREE.MeshStandardMaterial;
@@ -80,13 +82,15 @@ export class Sky {
 
     this.seaMat = new THREE.MeshStandardMaterial({ color: '#1f8fb5', roughness: 0.16, metalness: 0.1, normalMap: seaNormal, normalScale: new THREE.Vector2(0.45, 0.45) });
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(520, 900), this.seaMat);
-    sea.rotation.x = -Math.PI / 2; sea.position.set(-394, -2.2, 0); scene.add(sea);
+    sea.rotation.x = -Math.PI / 2; scene.add(sea); this.sea = sea; this.costa(false);
 
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envDome = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), mat);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(49, 24), new THREE.MeshBasicMaterial({ color: '#77756a' })); floor.rotation.x = -Math.PI / 2; floor.position.y = -1.5;
     this.envScene.add(this.envDome, floor);
   }
+
+  costa(on: boolean) { this.sea.position.set(on ? COSTA.x - 195 : -394, -2.2, on ? COSTA.z - 450 : 0); this.sea.scale.y = on ? 1.7 : 1; this.clouds.position.set(on ? COSTA.x : 0, 0, 0); }
 
   set(hour: number) {
     let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1].h <= hour) i++;

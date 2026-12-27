@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries, paint, type Box } from '../world/builder';
 import { canvasTex, mats } from '../world/materials';
 import { circleBox, lightMat } from './car';
-import { cerroWall, rampY, relief } from '../world/grid';
+import { cerroWall, rampY, relief, CERRO, enTecho, inCerro, techoY } from '../world/grid';
+import { costaWall } from '../world/costa';
 import { BRAND, drawLogo } from '../brand';
 import { Character, type Look } from './character';
 
@@ -113,6 +114,7 @@ export class Moto {
   /** Segundos que duró el salto que acaba de terminar, y si cayó mal. */
   landed = 0; bad = false; vueltas = 0; mortales = 0;
   /** Pendiente del suelo hacia adelante: solo en el cerro y la bajada. */ private grade = 0;
+  /** Saltó la valla del cerro y va volando sobre los techos. */ over = false; /** Segundos del vuelo que acaba de terminar, y rebotes en techos. */ flew = 0; techos = 0; private flyT = 0; private roof = 0;
   fall = 0; private throwD = 2; private side = 1; wobble = 0; private t = 0;
 
   constructor() {
@@ -139,11 +141,11 @@ export class Moto {
   get air() { return this.hop > 0.02; }
   place(x: number, z: number, h: number, y: number) { this.pos.set(x, y, z); this.y = y; this.h = h; this.vel.set(0, 0); this.steer = this.hop = this.vy = this.fall = 0; this.calm(); this.sync(0); }
   jump(v: number) { if (!this.air) this.vy = v; }
-  private calm() { this.wheelie = this.stoppie = this.superman = this.spin = this.flip = this.boost = this.wv = this.airT = this.landed = this.ramp = 0; this.bad = false; }
+  private calm() { this.wheelie = this.stoppie = this.superman = this.spin = this.flip = this.boost = this.wv = this.airT = this.landed = this.ramp = this.flyT = this.techos = 0; this.bad = this.over = false; }
   crash(dist: number) { this.calm(); this.fall = 2; this.throwD = dist; this.side = Math.random() < 0.5 ? 1 : -1; }
 
   update(dt: number, inp: RideInput, boxes: Box[], groundY: Ground) {
-    this.t += dt; this.impact = 0; this.landed = 0;
+    this.t += dt; this.impact = 0; this.landed = this.flew = 0;
     if (this.fall > 0) { this.fall = Math.max(0, this.fall - dt); this.vel.multiplyScalar(Math.exp(-dt * 3.2)); this.slide(dt, boxes); this.ground(dt, groundY); this.sync(dt); return; }
     this.boost = Math.max(0, this.boost - dt); const s = this.boost ? { max: this.stats.max * 1.28, acc: this.stats.acc * 1.9, stop: this.stats.stop } : this.stats, fx = Math.sin(this.h), fz = Math.cos(this.h); let v = this.speed, lat = this.vel.x * fz - this.vel.y * fx;
     if (this.air) { /* en el aire ni acelera ni frena */ }
@@ -187,9 +189,13 @@ this.ayuda = !!inp.assist; this.tired = up ? this.tired + dt : Math.max(0, this.
   }
 
   private slide(dt: number, boxes: Box[]) {
-    this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt; const g = Math.abs(this.y) < 0.4 ? 0 : this.y;
+    this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt; const g = this.over ? this.pos.y : Math.abs(this.y) < 0.4 ? 0 : this.y; this.roof = 0;
+    if (this.over) for (const b of boxes) if (b.y1 > 0.8 && b.y1 < this.pos.y + 0.5 && this.pos.x > b.x0 && this.pos.x < b.x1 && this.pos.z > b.z0 && this.pos.z < b.z1) this.roof = Math.max(this.roof, b.y1);
     for (const off of [0.5, -0.4]) { const cx = this.pos.x + Math.sin(this.h) * off, cz = this.pos.z + Math.cos(this.h) * off; for (const b of boxes) { if (b.y1 < 0.3 + g || b.y0 > 1.4 + g || b.y1 < this.pos.y) continue; const hit = circleBox(cx, cz, 0.36, b); if (hit) this.bounce(hit.nx, hit.nz, hit.d, off); } }
-    const w = cerroWall(this.pos.x, this.pos.z); if (w) this.bounce(w.nx, w.nz, w.d, 0.5);
+    const w = cerroWall(this.pos.x, this.pos.z) ?? costaWall(this.pos.x, this.pos.z);
+    // En el aire se puede pasar por encima de la valla del cerro
+    if (w && this.air && inCerro(this.pos.x, this.pos.z) && (this.over || this.hop > 0.4) && this.pos.y + 0.35 > techoY(this.pos.x, this.pos.z)) this.over = true;
+    else if (w) this.bounce(w.nx, w.nz, w.d, 0.5);
   }
   /** Choque contra algo que se mueve a (ox, oz). Resbala por los lados y solo frena si es de frente. */
   bounce(nx: number, nz: number, d: number, off: number, ox = 0, oz = 0) {
@@ -197,6 +203,7 @@ this.ayuda = !!inp.assist; this.tired = up ? this.tired + dt : Math.max(0, this.
     if (vn < 0) { this.impact = Math.max(this.impact, -vn); this.vel.x -= nx * vn * 1.1; this.vel.y -= nz * vn * 1.1; const side = nx * Math.cos(this.h) - nz * Math.sin(this.h); this.h += side * Math.sign(off) * Math.min(0.09, -vn * 0.022); }
   }
   private ground(dt: number, groundY: Ground) {
+    const was = this.pos.y;
     const px = this.pos.x, pz = this.pos.z, base = groundY(px, pz, this.y), sx = Math.sin(this.h) * 0.8, sz = Math.cos(this.h) * 0.8, tilt = !this.air && relief(px, pz) && this.y !== 0.12 ? (groundY(px + sx, pz + sz, this.y) - groundY(px - sx, pz - sz, this.y)) / 1.6 : 0; this.grade += (THREE.MathUtils.clamp(tilt, -0.35, 0.35) - this.grade) * (1 - Math.exp(-dt * 10)); if (Math.abs(this.grade) < 0.002) this.grade = 0;
     const v = Math.abs(this.speed), ramp = rampY(this.pos.x, this.pos.z);
     if (!this.air && ramp > 0) {
@@ -204,9 +211,17 @@ this.ayuda = !!inp.assist; this.tired = up ? this.tired + dt : Math.max(0, this.
       if (ramp < this.ramp && this.slope > 0 && v > 5.5) { this.hop = this.ramp; this.y = base; this.vy = Math.min(8, 1.4 + v * 0.36); this.ramp = this.slope = 0; }
       else { this.slope = ramp > this.ramp ? 1 : -1; this.ramp = ramp; this.y += (base + ramp - this.y) * (1 - Math.exp(-dt * 30)); }
     } else { this.ramp = this.slope = 0; this.y += (base - this.y) * (1 - Math.exp(-dt * 14)); }
-    if (this.vy || this.hop > 0) {
+    if (this.over) {
+      // Volando: conserva la altura real aunque el suelo cambie de golpe
+      const b = Math.max(this.roof, inCerro(px, pz) ? techoY(px, pz) : groundY(px, pz)); this.y = b; this.hop = Math.max(0, was - b); this.flyT += dt;
+    }
+    if (this.vy || this.hop > 0 || this.over) {
       this.hop += this.vy * dt; this.vy -= G * dt; this.airT += dt;
-      if (this.hop <= 0) {
+      if (this.hop <= 0 && this.over && (this.roof > 0.8 || enTecho(px, pz))) {
+        // Rebota en el techo de la vecina y sigue cuesta abajo
+        const dx = px - CERRO.x, dz = pz - CERRO.z, L = Math.hypot(dx, dz) || 1, out = (this.vel.x * dx + this.vel.y * dz) / L, k = Math.max(0, 7.5 - out); this.vel.x += (dx / L) * k; this.vel.y += (dz / L) * k; this.hop = 0.05; this.vy = 4.4; this.techos++;
+      } else if (this.hop <= 0) {
+        if (this.over) { this.over = false; this.flew = this.flyT; this.flyT = 0; }
         this.hop = 0; this.vy = 0; this.landed = this.airT; this.airT = 0; const full = Math.PI * 2, n = Math.round(this.spin / full);
         this.bad = this.superman > (this.ayuda ? 0.85 : 0.45) || Math.abs(this.spin - n * full) > (this.ayuda ? 1.7 : 1); this.vueltas = Math.abs(n); this.spin = 0; const f = Math.round(this.flip / full); this.bad ||= Math.abs(this.flip - f * full) > (this.ayuda ? 1.7 : 1); this.mortales = Math.abs(f); this.flip = 0;
       }
